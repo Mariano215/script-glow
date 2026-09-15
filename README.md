@@ -11,6 +11,10 @@ Script Glow renders two tracks for any scene or the full script:
 
 Everything runs on your own machine. Scripts and audio are not sent to a paid cloud API.
 
+<p align="center"><img src="docs/media/readme-demo.gif" alt="Switching from the full-cast track to the practice track, where the actor's own lines fall silent" width="760"></p>
+
+<p align="center"><strong><a href="https://youtu.be/PASTE_ID_HERE">Watch the three-minute walkthrough</a></strong></p>
+
 ## Features
 
 - **Script import**: plain text, [Fountain](https://fountain.io), and text-based PDF. Scene headings, act breaks, characters, and dialogue are detected, and you can fix them in the built-in editor.
