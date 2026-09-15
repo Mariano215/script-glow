@@ -13,7 +13,7 @@ Everything runs on your own machine. Scripts and audio are not sent to a paid cl
 
 <p align="center"><img src="docs/media/readme-demo.gif" alt="Switching from the full-cast track to the practice track, where the actor's own lines fall silent" width="760"></p>
 
-<p align="center"><strong><a href="https://youtu.be/PASTE_ID_HERE">Watch the three-minute walkthrough</a></strong></p>
+<p align="center"><strong><a href="https://youtu.be/aoRAlPY04Is">Watch the three-minute walkthrough</a></strong></p>
 
 ## Features
 
