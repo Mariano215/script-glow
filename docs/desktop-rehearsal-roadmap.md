@@ -121,7 +121,9 @@ Tasks:
 4. Add selected-exchange A/B looping. A and B name lines, not seconds, so a re-render at a different length keeps the range. The marked span replaces the whole-file loop while it is set. Keep full screenplay geometry and separate personal/spoken highlights.
 5. Store practice preferences per project, including the Reveal level, without modifying audio render identity. Reset transient state on project/scene changes and recover from audio errors.
 6. Keep the actor's own pause at 1x. In practice mode their line is a baked silence, so playing the file faster would shorten the space they speak into. Every other cue follows the chosen speed. In full cast the app reads their line aloud, so there it follows the speed like any other line.
-7. Mark every scene in the sidebar where the actor appears, including a scene where a stage direction names them but they never speak. Being named inside another character's dialogue is not an appearance. Give the mark text as well as colour.
+7. Add additive rehearsal: the actor's first line, repeated, then the first and second, and so on, each block starting from the top because recalling from the beginning is the point. Growing by the actor's own lines carries the cues before them along.
+8. Let a click on a line move the playhead to it, so play carries on from there.
+9. Mark every scene in the sidebar where the actor appears, including a scene where a stage direction names them but they never speak. Being named inside another character's dialogue is not an appearance. Give the mark text as well as colour.
 
 Files: new `src/playback.ts`, `tests/playback.test.ts`, `verification/practice-controls.mjs`; `src/main.ts`, `src/screenplay.css`, `src/style.css`; project preference validation and tests.
 
@@ -172,7 +174,8 @@ Tasks:
 2. Record with the browser `MediaRecorder` API to a single local file. Do not stream video to any server. Check the accepted container first: casting sites usually want `.mp4`, and `MediaRecorder` support for `video/mp4` varies by browser. Confirm `MediaRecorder.isTypeSupported('video/mp4')` before choosing WebM, because a take nobody can upload is a take nobody wants. Reuse the Phase 4 paused/playing/waiting playback states so the take starts, waits, and ends with the scene.
 3. Mix the cast audio into the take. Route the rendered WAV playback and the microphone into one `AudioContext` destination, and combine that track with the camera track.
 4. Store takes per project under a `takes/` folder. The name on disk is generated here, never sent by the browser; the readable name the actor gives a take is kept beside it and is what a saved copy is called. List, play, rename, and delete takes. Deleting a take never touches renders or the project manifest.
-5. Add a countdown before recording starts and a hard duration cap. Show a clear recording indicator whenever the camera is live.
+5. Add a countdown before recording starts and a hard duration cap.
+6. Record in practice mode whatever the rehearsal screen was set to, and put the choice back afterwards. Show the scene beside the camera, and let the actor move it over the camera so their eyeline stays near the lens. The script follows the scene on its own. Show a clear recording indicator whenever the camera is live.
 
 Files: new `src/selftape.ts`, `tests/selftape.test.ts`, `verification/self-tape.mjs`; `server/projects.js` for take storage and listing; `src/main.ts`, `src/style.css`; `docs/self-tape.md`.
 

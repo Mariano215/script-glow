@@ -8,7 +8,7 @@ import './projects.css';
 import './studio.css';
 import { highlightDefaults, readHighlights, highlightedCharacter, lineHidden, safeColor, type HighlightPreferences } from './highlights';
 import { parseScript, sceneIncludes, spokenLines, SAMPLE, type Scene } from './parser';
-import { cueAt, cueRate, firstLetters, loopRange, shouldWait, stepCue, type Cue } from './playback';
+import { buildEnd, buildNext, buildTargets, cueAt, cueRate, firstLetters, loopRange, shouldWait, stepCue, type Cue } from './playback';
 import { openRecorder, takeClock, takeContainer, takeLabel, takeNeedsConverting, type Take, type TakeRecorder } from './selftape';
 import { inferCharacters, assignCast, resolvedGender, voiceGenders, voiceOwners, validGuesses, withNameGuesses, type NameGuesses, type GenderChoice } from './casting';
 import { voiceCatalog } from './voice-catalog';
@@ -16,12 +16,12 @@ import { openHelp } from './help';
 
 interface RenderResult { fullUrl: string; practiceUrl: string; duration: number; cues: Cue[] }
 interface Job { id: string; status: 'queued' | 'running' | 'complete' | 'error'; completed: number; total: number; error?: string; result?: RenderResult }
-interface Preferences extends HighlightPreferences { source: string; name: string; role: string; cast: Record<string, string>; guesses: NameGuesses; genders: Record<string, GenderChoice>; manualVoices: Record<string, boolean>; sceneId: string; gap: number; directions: boolean; hide: boolean; listen: boolean; hint: boolean; wait: boolean; loopA: string; loopB: string; follow: boolean; loop: boolean; rate: number; mode: 'full' | 'practice' }
-const defaults: Preferences = { ...highlightDefaults, source: SAMPLE, name: 'The Last Light', role: 'MARCUS', cast: {}, guesses: {}, genders: {}, manualVoices: {}, sceneId: 'scene-1', gap: 1, directions: false, hide: false, listen: false, hint: false, wait: false, loopA: '', loopB: '', follow: true, loop: false, rate: 1, mode: 'full' };
+interface Preferences extends HighlightPreferences { source: string; name: string; role: string; cast: Record<string, string>; guesses: NameGuesses; genders: Record<string, GenderChoice>; manualVoices: Record<string, boolean>; sceneId: string; gap: number; directions: boolean; hide: boolean; listen: boolean; hint: boolean; wait: boolean; build: boolean; buildRepeats: number; loopA: string; loopB: string; tapeOverlay: boolean; tapeX: number; tapeY: number; follow: boolean; loop: boolean; rate: number; mode: 'full' | 'practice' }
+const defaults: Preferences = { ...highlightDefaults, source: SAMPLE, name: 'The Last Light', role: 'MARCUS', cast: {}, guesses: {}, genders: {}, manualVoices: {}, sceneId: 'scene-1', gap: 1, directions: false, hide: false, listen: false, hint: false, wait: false, build: false, buildRepeats: 2, loopA: '', loopB: '', tapeOverlay: false, tapeX: 50, tapeY: 78, follow: true, loop: false, rate: 1, mode: 'full' };
 function restored(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem('script-glow:v1') || '{}') as Partial<Preferences>;
-    return { ...defaults, ...saved, ...readHighlights(saved), guesses: validGuesses(saved.guesses), source: typeof saved.source === 'string' ? saved.source : SAMPLE, cast: saved.cast && typeof saved.cast === 'object' ? saved.cast : {}, hide: saved.hide === true, listen: saved.listen === true, hint: saved.hint === true, wait: saved.wait === true, loopA: typeof saved.loopA === 'string' ? saved.loopA : '', loopB: typeof saved.loopB === 'string' ? saved.loopB : '', gap: Math.min(5, Math.max(0, Number(saved.gap ?? 1))), rate: [0.75, 1, 1.25, 1.5].includes(Number(saved.rate)) ? Number(saved.rate) : 1 };
+    return { ...defaults, ...saved, ...readHighlights(saved), guesses: validGuesses(saved.guesses), source: typeof saved.source === 'string' ? saved.source : SAMPLE, cast: saved.cast && typeof saved.cast === 'object' ? saved.cast : {}, hide: saved.hide === true, listen: saved.listen === true, hint: saved.hint === true, wait: saved.wait === true, build: saved.build === true, buildRepeats: [1, 2, 3, 4, 5].includes(Number(saved.buildRepeats)) ? Number(saved.buildRepeats) : 2, loopA: typeof saved.loopA === 'string' ? saved.loopA : '', loopB: typeof saved.loopB === 'string' ? saved.loopB : '', tapeOverlay: saved.tapeOverlay === true, tapeX: tapePercent(saved.tapeX, 50), tapeY: tapePercent(saved.tapeY, 78), gap: Math.min(5, Math.max(0, Number(saved.gap ?? 1))), rate: [0.75, 1, 1.25, 1.5].includes(Number(saved.rate)) ? Number(saved.rate) : 1 };
   } catch { return { ...defaults }; }
 }
 let prefs = restored();
@@ -32,6 +32,9 @@ let castingConfig = { preferredActorVoice: '', aliases: {} as Record<string, str
 let profileReady = false;
 const SCREENS = ['rehearsal', 'cast', 'selftape', 'projects'] as const;
 type Screen = typeof SCREENS[number];
+// The script can sit over the camera so the actor's eyeline stays near the lens. Its place is
+// kept as a percentage of the frame, so it lands in the same spot on any screen size.
+const tapePercent = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? Math.min(98, Math.max(2, value)) : fallback;
 const screenFromHash = (): Screen => SCREENS.find(name => location.hash === `#${name}`) ?? 'rehearsal';
 let screen: Screen = screenFromHash();
 // Self-tape state. The camera is off until the actor turns it on and is released on every exit.
@@ -45,6 +48,12 @@ let reviewing = '';
 let takeBusy = false;
 let clockTimer: ReturnType<typeof setInterval> | undefined;
 let modeBeforeTake: 'full' | 'practice' | null = null;
+// Additive rehearsal state: which block is being learned, and which pass through it.
+let buildStep = 0;
+let buildPass = 1;
+let buildDone = false;
+const buildList = () => buildTargets(result?.cues, prefs.role);
+const restartBuild = () => { buildStep = 0; buildPass = 1; buildDone = false; };
 let ttsOnline = false;
 let connectionChecked = false;
 let notice = '';
@@ -124,7 +133,7 @@ const audio = document.querySelector<HTMLAudioElement>('#scene-audio')!;
 const currentCue = (at = audio.currentTime) => cueAt(result?.cues, at);
 // A marked exchange and the element's own loop cannot both run: one repeats a span, the other the file.
 const markedRange = () => prefs.loop && prefs.loopA && prefs.loopB ? loopRange(result?.cues, prefs.loopA, prefs.loopB) : null;
-const applyRate = () => { audio.playbackRate = cueRate(prefs, currentCue()?.character); audio.loop = prefs.loop && !markedRange(); };
+const applyRate = () => { audio.playbackRate = cueRate(prefs, currentCue()?.character); audio.loop = prefs.loop && !prefs.build && !markedRange(); };
 // The app pauses on the actor's silent turn and waits to be released; resuming skips that span.
 let waitingFor = '';
 let resumedLine = '';
@@ -649,6 +658,7 @@ function takeMarkup(): string {
       <div class="tape-frame ${recording ? 'is-recording' : ''}">
         <video id="tape-preview" muted playsinline autoplay></video>
         ${recorder ? '' : '<p class="tape-off">Your camera is off. Nothing is recorded until you turn it on.</p>'}
+        ${prefs.tapeOverlay && screen === 'selftape' ? `<div class="tape-overlay" style="left:${prefs.tapeX}%;top:${prefs.tapeY}%"><button type="button" class="tape-grip" data-action="tape-drag" aria-label="Move the script. Drag it, or use the arrow keys." title="Drag to set your eyeline. Arrow keys nudge it.">⠿ Drag to your eyeline</button><div class="script-paper-scroll tape-lines ${result ? 'has-audio' : ''}">${sceneLinesMarkup()}</div></div>` : ''}
         ${countdown ? `<span class="tape-countdown" role="status">${countdown}</span>` : ''}
         ${recording ? `<span class="tape-live" role="status"><span class="tape-dot"></span>REC <span id="tape-clock">${takeClock(recorder!.elapsed)}</span></span>` : ''}
       </div>
@@ -663,8 +673,13 @@ function takeMarkup(): string {
       <p class="tape-note">${result ? `Recording plays <strong>${esc(scene)}</strong> from the top and captures you against it.` : `<strong>${esc(scene)}</strong> has no audio yet. You can record, but there is no scene partner until you make the audio on the Rehearsal screen.`} Wear headphones, or the cast comes through your microphone twice. Takes stop on their own after ${TAKE_LIMIT_MS / 60000} minutes.${recorder && takeNeedsConverting(recorder.type) ? ' This browser records WebM; some casting sites want MP4, so convert before you send it.' : ''}</p>
     </div>
     <aside class="tape-script" aria-label="Script while recording"><h2>Your lines</h2>
-      <div class="script-paper-scroll tape-lines">${screen === 'selftape' ? sceneLinesMarkup() : ''}</div>
-      <p class="library-note">Practice mode is used for a take, so the cast reads and your lines stay silent. Hide my lines, Listen only and First letters all apply here too.</p>
+      <div class="tape-script-controls">
+        <label class="checkbox-label"><input type="checkbox" id="tape-overlay" ${prefs.tapeOverlay ? 'checked' : ''}> Put the script over the camera</label>
+        <label class="checkbox-label"><input type="checkbox" id="tape-follow" ${prefs.follow ? 'checked' : ''}> Scroll with the scene</label>
+        ${prefs.tapeOverlay ? '<button type="button" class="text-link" data-action="tape-centre">Put it back under the lens</button>' : ''}
+      </div>
+      ${prefs.tapeOverlay ? '' : `<div class="script-paper-scroll tape-lines">${screen === 'selftape' ? sceneLinesMarkup() : ''}</div>`}
+      <p class="library-note">${prefs.tapeOverlay ? 'Drag the script until your eyes sit close to the lens. Arrow keys nudge it. Its place is kept with this project.' : 'Practice mode is used for a take, so the cast reads and your lines stay silent. Hide my lines, Listen only and First letters all apply here too.'}</p>
     </aside>
     <aside class="tape-takes"><h2>Takes <span>${takes.length}</span></h2>
       ${rows ? `<ul>${rows}</ul>` : '<p class="tape-empty">No takes yet. They are kept with this project, on this machine only, and are left out of project backups.</p>'}
@@ -672,6 +687,30 @@ function takeMarkup(): string {
     </aside>`;
 }
 const sceneTitle = () => { const current = scene(); return current ? pretty(current.title.replace(/^(INT\.?|EXT\.?)\s*/i, '')) : 'this scene'; };
+function startScriptDrag(grip: HTMLElement, event: PointerEvent) {
+  const overlay = grip.closest<HTMLElement>('.tape-overlay');
+  const frame = grip.closest<HTMLElement>('.tape-frame');
+  if (!overlay || !frame) return;
+  grip.setPointerCapture(event.pointerId);
+  const move = (moved: PointerEvent) => {
+    const box = frame.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    prefs.tapeX = tapePercent(((moved.clientX - box.left) / box.width) * 100, prefs.tapeX);
+    prefs.tapeY = tapePercent(((moved.clientY - box.top) / box.height) * 100, prefs.tapeY);
+    // Move the element itself: a re-render in the middle of a drag would replace it.
+    overlay.style.left = `${prefs.tapeX}%`;
+    overlay.style.top = `${prefs.tapeY}%`;
+  };
+  const done = () => {
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', done);
+    grip.removeEventListener('pointercancel', done);
+    persist();
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', done);
+  grip.addEventListener('pointercancel', done);
+}
 function syncTakePreview() {
   const video = document.querySelector<HTMLVideoElement>('#tape-preview');
   if (!video) return;
@@ -744,7 +783,7 @@ function render() {
       ${parsed.warnings.map(warning => `<div class="notice" role="status">${esc(warning)}</div>`).join('')}
       <div class="workspace-grid">
         <section class="script-panel" aria-label="Script scene"><div class="script-toolbar"><div><span class="live-dot"></span> ${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')} <span class="muted">/ ${String(parsed.scenes.length).padStart(2, '0')}</span><span class="toolbar-divider"></span><span>THE SCRIPT</span></div><div class="reveal-controls"><label class="hide-control">${icon('eye', 16)} Hide <span class="wide-only">my lines</span> <input type="checkbox" id="hide-lines" ${prefs.hide ? 'checked' : ''} ${prefs.listen ? 'disabled' : ''}><span class="switch"></span></label><label class="hide-control" title="Hide the whole scene and rehearse by ear">Listen <span class="wide-only">only</span> <input type="checkbox" id="listen-only" ${prefs.listen ? 'checked' : ''}><span class="switch"></span></label></div></div>
-          <div class="script-page" id="script-page"><div class="script-meta"><span>${esc(prefs.name.toUpperCase())}</span><span>${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')}</span></div><h2>${esc(current?.title || 'Your next scene starts here')}</h2><div class="scene-rule"></div>
+          <div class="script-page ${result ? 'has-audio' : ''}" id="script-page"><div class="script-meta"><span>${esc(prefs.name.toUpperCase())}</span><span>${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')}</span></div><h2>${esc(current?.title || 'Your next scene starts here')}</h2><div class="scene-rule"></div>
             ${sceneLinesMarkup()}
             <div class="end-scene"><span></span> END OF SCENE <span></span></div>
           </div><div class="script-footer"><span><span class="role-dot"></span> Your lines in sage</span><span>${dialogue.length} lines <span class="muted">·</span> ${mine} yours</span></div>
@@ -757,6 +796,8 @@ function render() {
           <section class="settings-card practice-card"><div class="card-heading"><h2>Practice</h2>${icon('eye', 19)}</div>
             <label class="checkbox-label"><input type="checkbox" id="first-letters" ${prefs.hint ? 'checked' : ''}> First letters of hidden lines</label>
             <label class="checkbox-label"><input type="checkbox" id="wait-for-me" ${prefs.wait ? 'checked' : ''}> Wait for me on my line</label>
+            <label class="checkbox-label"><input type="checkbox" id="build-up" ${prefs.build ? 'checked' : ''}> Build up line by line</label>
+            ${prefs.build ? `<div class="build-row"><label for="build-repeats">Times through each block</label><select id="build-repeats">${[1, 2, 3, 4, 5].map(times => `<option value="${times}" ${times === prefs.buildRepeats ? 'selected' : ''}>${times}×</option>`).join('')}</select><button type="button" class="text-link" data-action="build-restart">Start again</button></div>` : ''}
             <div class="loop-marks"><span>Repeat</span><button type="button" data-action="mark-a" class="${prefs.loopA ? 'enabled' : ''}" aria-pressed="${!!prefs.loopA}" ${!result ? 'disabled' : ''}>A</button><button type="button" data-action="mark-b" class="${prefs.loopB ? 'enabled' : ''}" aria-pressed="${!!prefs.loopB}" ${!result ? 'disabled' : ''}>B</button><button type="button" data-action="clear-marks" ${!prefs.loopA && !prefs.loopB ? 'disabled' : ''}>Clear</button></div>
             <p class="practice-hint">${practiceHint()}</p></section>
           <div class="practice-tip"><span>✦</span><p><strong>Leave a little room for yourself.</strong> Practice mode silences your character, keeping every cue right on time.</p></div>
@@ -850,8 +891,19 @@ function editScript() {
   dialog.querySelector('#export-source')!.addEventListener('click', () => { const url = URL.createObjectURL(new Blob([source.value], { type: 'text/plain' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${prefs.name}.fountain`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); });
   dialog.addEventListener('close', () => dialog.remove()); dialog.showModal();
 }
+app.addEventListener('pointerdown', event => {
+  const grip = (event.target as HTMLElement).closest<HTMLElement>('[data-action="tape-drag"]');
+  if (grip) { event.preventDefault(); startScriptDrag(grip, event); }
+});
 app.addEventListener('click', async event => {
-  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]'); if (!target) return;
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!target) {
+    // Clicking a line moves the playhead to it, so play carries on from there.
+    const line = (event.target as HTMLElement).closest<HTMLElement>('[data-line]');
+    const cue = line && result?.cues.find(item => item.lineId === line.dataset.line);
+    if (cue) { waitingFor = ''; audio.currentTime = cue.start; syncActiveLine(true); render(); }
+    return;
+  }
   const action = target.dataset.action;
   if (action === 'retry-save') {
     if (!libraryReady) { await openLibrary(); if (libraryReady) await connect(true); }
@@ -896,6 +948,9 @@ app.addEventListener('click', async event => {
   if (action === 'cue-back' || action === 'cue-forward') { const to = stepCue(result?.cues, audio.currentTime, action === 'cue-forward' ? 1 : -1); if (to !== null) { waitingFor = ''; audio.currentTime = to; } }
   if (action === 'mark-a' || action === 'mark-b') { const key = action === 'mark-a' ? 'loopA' : 'loopB'; const here = currentCue()?.lineId || ''; prefs[key] = prefs[key] === here ? '' : here; applyRate(); persist(); }
   if (action === 'clear-marks') { prefs.loopA = ''; prefs.loopB = ''; applyRate(); persist(); }
+  if (action === 'build-restart') { restartBuild(); if (result) audio.currentTime = (prefs.loopA && result.cues.find(item => item.lineId === prefs.loopA)?.start) || 0; }
+  if (action === 'tape-drag') return;
+  if (action === 'tape-centre') { prefs.tapeX = 50; prefs.tapeY = 78; persist(); render(); return; }
   if (action === 'camera-on') { await openCamera(); return; }
   if (action === 'camera-off') { await closeCamera(); return; }
   if (action === 'record-start') { startTake(); return; }
@@ -945,8 +1000,12 @@ app.addEventListener('change', async event => {
     await takeRequest(target.dataset.file, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }, 'The take could not be renamed.');
     return;
   }
+  if (target.id === 'tape-overlay') { prefs.tapeOverlay = target.checked; persist(); }
+  if (target.id === 'tape-follow') { prefs.follow = target.checked; persist(); if (prefs.follow) syncActiveLine(true); }
   if (target.id === 'first-letters') { prefs.hint = target.checked; persist(); }
   if (target.id === 'wait-for-me') { prefs.wait = target.checked; if (!target.checked && waitingFor) waitingFor = ''; persist(); }
+  if (target.id === 'build-up') { prefs.build = target.checked; restartBuild(); applyRate(); persist(); }
+  if (target.id === 'build-repeats') { prefs.buildRepeats = Number(target.value); restartBuild(); persist(); }
   if (target.id === 'playback-rate') { prefs.rate = Number(target.value); applyRate(); persist(); }
   if (target.id !== 'seek') render();
 });
@@ -976,7 +1035,20 @@ audio.addEventListener('timeupdate', () => {
   const cue = currentCue(position);
   audio.playbackRate = cueRate(prefs, cue?.character);
   if (cue && cue.lineId !== resumedLine) resumedLine = '';
-  const range = markedRange();
+  if (prefs.build && !audio.paused && !buildDone) {
+    const targets = buildList();
+    const end = buildEnd(targets, buildStep);
+    if (end !== null && position >= end) {
+      const start = (prefs.loopA && result?.cues.find(item => item.lineId === prefs.loopA)?.start) || 0;
+      const next = buildNext(buildStep, buildPass, prefs.buildRepeats, targets.length);
+      buildStep = next.step; buildPass = next.pass; buildDone = next.done;
+      audio.currentTime = start;
+      if (buildDone) audio.pause();
+      resumedLine = ''; render();
+      return;
+    }
+  }
+  const range = !prefs.build && markedRange();
   if (range && position >= range.end) { audio.currentTime = range.start; return; }
   if (!audio.paused && !recorder?.recording && shouldWait(prefs, cue, resumedLine)) { waitingFor = cue!.lineId; audio.pause(); render(); return; }
   if ((cue?.lineId || '') !== activeLine) syncActiveLine(true);
@@ -1006,6 +1078,17 @@ function syncActiveLine(follow: boolean) {
   if (Math.abs(top - scroll.scrollTop) > 2) scroll.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 document.addEventListener('keydown', event => {
+  const grip = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action="tape-drag"]');
+  if (grip && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    const step = event.shiftKey ? 5 : 1;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') prefs.tapeX = tapePercent(prefs.tapeX + (event.key === 'ArrowRight' ? step : -step), prefs.tapeX);
+    else prefs.tapeY = tapePercent(prefs.tapeY + (event.key === 'ArrowDown' ? step : -step), prefs.tapeY);
+    const overlay = grip.closest<HTMLElement>('.tape-overlay');
+    if (overlay) { overlay.style.left = `${prefs.tapeX}%`; overlay.style.top = `${prefs.tapeY}%`; }
+    persist();
+    return;
+  }
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !result) return;
   const target = event.target as HTMLElement | null;
   // Typing, a menu, a link or a button keeps its own keys. A dialog owns the keyboard while it is open.
@@ -1032,6 +1115,13 @@ audio.addEventListener('seeked', () => syncActiveLine(true));
 audio.addEventListener('play', () => { stopVoicePreview(); syncActiveLine(true); });
 function practiceHint(): string {
   if (waitingFor) return 'Waiting for you. Press Space when you have said your line.';
+  if (prefs.build) {
+    const targets = buildList();
+    if (!result) return 'Build up needs the scene audio. Make it on this screen first.';
+    if (!targets.length) return 'Build up starts once the scene has lines to learn.';
+    if (buildDone) return `Whole scene learned, ${targets.length} of ${targets.length}. Press Start again to go round once more.`;
+    return `Learning up to line ${buildStep + 1} of ${targets.length}, time ${buildPass} of ${prefs.buildRepeats}. It grows by one of your lines each time.`;
+  }
   if (prefs.loopA && prefs.loopB) return prefs.loop ? 'Repeating the marked exchange.' : 'Marked. Press the loop button to repeat that exchange.';
   if (prefs.loopA || prefs.loopB) return `Play to the other end of the exchange, then press ${prefs.loopA ? 'B' : 'A'}.`;
   if (!result) return 'Make the audio to use these controls.';

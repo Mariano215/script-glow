@@ -174,8 +174,34 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('#scene-audio').loop), true, 'With no marks the loop button repeats the whole scene again');
   await page.evaluate(() => document.querySelector('[data-action="loop"]').click()); await saved();
 
+  // Clicking a line moves the playhead to it, so play carries on from there.
+  await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.pause(); node.currentTime = 0; });
+  const third = await page.evaluate(() => {
+    const line = document.querySelectorAll('#script-page .dialogue')[2];
+    line.click();
+    return { at: document.querySelector('#scene-audio').currentTime, id: line.dataset.line };
+  });
+  assert.ok(third.at > 0, 'A click on the third line moves the playhead past the first two');
+  assert.equal(await page.evaluate(() => document.querySelector('[data-line].active')?.dataset.line), third.id, 'The clicked line becomes the current one');
+  assert.equal(await page.evaluate(() => document.querySelector('#scene-audio').paused), true, 'Clicking a line does not start playing on its own');
+
+  // Additive rehearsal: the block repeats, then takes in one more of the actor's lines.
+  await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = 0; return node.play(); });
+  await toggle('#build-up', true); await saved();
+  assert.match(await page.locator('.practice-hint').innerText(), /Learning up to line 1 of \d+, time 1 of 2/, 'It starts on the first line, first time through');
+  const runPastBlock = () => page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = node.duration - 0.01; node.dispatchEvent(new Event('timeupdate')); return node.currentTime; });
+  assert.ok(await runPastBlock() < 0.3, 'Reaching the end of the block goes back to the top');
+  await until('the second time through', () => /time 2 of 2/.test(document.querySelector('.practice-hint')?.textContent ?? ''));
+  await runPastBlock();
+  await until('the block to grow by a line', () => /Learning up to line 2 of/.test(document.querySelector('.practice-hint')?.textContent ?? ''));
+  assert.match(await page.locator('.practice-hint').innerText(), /time 1 of 2/, 'A bigger block starts its repeats again');
+  await page.evaluate(() => document.querySelector('[data-action="build-restart"]').click());
+  await until('the build to start again', () => /Learning up to line 1 of/.test(document.querySelector('.practice-hint')?.textContent ?? ''));
+  await toggle('#build-up', false); await saved();
+  await page.evaluate(() => document.querySelector('#scene-audio').pause());
+
   assert.deepEqual(errors, []);
-  console.log('PASS: listen only, first-letter prompts, scene marks, protected pause, wait for me, cue steps, and an A to B repeat.');
+  console.log('PASS: click a line to play from it, additive rehearsal, listen only, first-letter prompts, scene marks, protected pause, wait for me, cue steps, and an A to B repeat.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

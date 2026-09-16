@@ -13,6 +13,9 @@ const sections: [string, string][] = [
     <li>The player steps cue by cue, loops, seeks, and plays at 0.75× to 1.5×. Speed does not need new audio, and it never shortens the pause left for your own line in practice mode.</li>
     <li>The top menu holds every screen: Rehearsal, Cast, Self-tape, and Projects. Saved projects, new imports and backups live on the Projects screen. The sidebar keeps your workspace and its scenes.</li>
     <li><strong>Self-tape</strong> records you against the cast audio you already made. The camera stays off until you turn it on, a take stops after five minutes, and takes are kept with the project on this machine. Wear headphones, or the cast comes back through your microphone. Takes are not included in a project backup.</li>
+    <li>Click any line to move the scene to it. Play carries on from there.</li>
+    <li><strong>Build up line by line</strong> learns the scene the way actors do: your first line, repeated, then your first and second, and so on. Set how many times through each block, and press Start again to go back to the first line.</li>
+    <li>On the Self-tape screen the script can sit over the camera. Drag it, or use the arrow keys, until your eyes are close to the lens. It scrolls with the scene on its own.</li>
     <li>Space plays and pauses. Left and right arrows step one cue. With <strong>Wait for me</strong> on, practice mode stops on your line and Space carries on with the next one.</li>
     <li>Download the full-cast or practice WAV to rehearse away from the app.</li>
     <li><strong>Mark your script</strong> sets highlight colors for your role or another character. Colors never need new audio.</li>

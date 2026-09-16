@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cueRate, cueAt, stepCue, shouldWait, firstLetters, loopRange } from '../src/playback.ts';
+import { cueRate, cueAt, stepCue, shouldWait, firstLetters, loopRange, buildTargets, buildEnd, buildNext } from '../src/playback.ts';
 
 const cues = [
   { lineId: 'a', start: 0, end: 2, character: 'DAVID' },
@@ -63,4 +63,20 @@ test('an A to B range is read from the named lines in either order', () => {
   assert.deepEqual(loopRange(cues, 'b', 'b'), { start: 2, end: 5 }, 'One line is a valid loop');
   assert.equal(loopRange(cues, 'a', 'gone'), null, 'A line that no longer exists clears the range');
   assert.equal(loopRange(undefined, 'a', 'b'), null);
+});
+
+test('additive rehearsal grows by the actor\'s own lines and repeats each block', () => {
+  assert.deepEqual(buildTargets(cues, 'DAVID').map(cue => cue.lineId), ['a', 'c'], 'The block ends on one of the actor\'s lines');
+  assert.deepEqual(buildTargets(cues, 'NOBODY').map(cue => cue.lineId), ['a', 'b', 'c'], 'A scene the actor is silent in grows a line at a time');
+  assert.deepEqual(buildTargets(cues, '').map(cue => cue.lineId), ['a', 'b', 'c']);
+  const targets = buildTargets(cues, 'DAVID');
+  assert.equal(buildEnd(targets, 0), 2, 'The first block ends where the first of the actor\'s lines ends');
+  assert.equal(buildEnd(targets, 1), 9, 'The second block takes in everything up to the next one');
+  assert.equal(buildEnd(targets, 9), 9, 'A step past the end stays on the last block');
+  assert.equal(buildEnd([], 0), null);
+  assert.deepEqual(buildNext(0, 1, 2, 2), { step: 0, pass: 2, done: false }, 'The same block comes round again');
+  assert.deepEqual(buildNext(0, 2, 2, 2), { step: 1, pass: 1, done: false }, 'Then one more line joins it');
+  assert.deepEqual(buildNext(1, 2, 2, 2), { step: 1, pass: 2, done: true }, 'The last block finishes the scene');
+  assert.deepEqual(buildNext(0, 1, 1, 2), { step: 1, pass: 1, done: false }, 'One repeat moves straight on');
+  assert.deepEqual(buildNext(0, 1, 0, 2), { step: 1, pass: 1, done: false }, 'A nonsense repeat count still advances');
 });

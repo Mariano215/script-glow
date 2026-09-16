@@ -38,3 +38,21 @@ export function loopRange(cues: Cue[] | undefined, a: string, b: string): { star
   const [first, last] = from.start <= to.start ? [from, to] : [to, from];
   return { start: first.start, end: last.end };
 }
+
+// Additive rehearsal: learn line one, repeat it, then lines one and two, and so on. The block
+// always starts at the beginning, because recalling from the top is the point of the method.
+// The block grows by one of the actor's own lines, taking the cues before it along; a scene where
+// the actor never speaks grows a line at a time instead.
+export const buildTargets = (cues: Cue[] | undefined, role: string): Cue[] => {
+  const all = cues ?? [];
+  const mine = role ? all.filter(cue => cue.character === role) : [];
+  return mine.length ? mine : all;
+};
+export const buildEnd = (targets: Cue[], step: number): number | null =>
+  targets.length ? targets[Math.min(Math.max(step, 0), targets.length - 1)].end : null;
+// One pass finished. Repeat the same block until the count is met, then take in one more line.
+export function buildNext(step: number, pass: number, repeats: number, total: number): { step: number; pass: number; done: boolean } {
+  if (pass < Math.max(1, repeats)) return { step, pass: pass + 1, done: false };
+  if (step + 1 < total) return { step: step + 1, pass: 1, done: false };
+  return { step, pass, done: true };
+}

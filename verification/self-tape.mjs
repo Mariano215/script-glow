@@ -9,7 +9,8 @@ import { encodeWav } from '../server/audio.js';
 
 // Real UI and project API, isolated disk library, a synthetic camera. No production data, no TTS.
 const temp = await mkdtemp(path.join(os.tmpdir(), 'script-glow-tape-'));
-const source = 'SCENE 1\n\nDAVID: I waited up for you tonight.\n\nELIZABETH: You did not have to wait.\n';
+const source = ['SCENE 1\n', 'DAVID: I waited up for you tonight.\n', 'ELIZABETH: You did not have to wait.\n',
+  ...Array.from({ length: 10 }, (unused, line) => `${line % 2 ? 'ELIZABETH' : 'DAVID'}: Line ${line + 1}. There is enough here to run off the bottom of the box.\n`)].join('\n');
 const preferences = { source, name: 'Self tape', role: 'DAVID', cast: { DAVID: 'ActorVoice', ELIZABETH: 'Stock-Amber' }, guesses: {}, genders: {}, manualVoices: { DAVID: true, ELIZABETH: true }, sceneId: 'scene-1', gap: 0, directions: false, hide: false, follow: true, loop: false, rate: 1, mode: 'full' };
 const app = createApp({ cacheDir: path.join(temp, 'cache'), projectsDir: path.join(temp, 'projects'), previewDir: path.join(temp, 'previews'), connections: DEFAULT_CONNECTIONS, serviceFetch: async url => {
   if (url.endsWith('/health')) return Buffer.from('{}');
@@ -73,6 +74,44 @@ try {
   assert.ok(await page.locator('.tape-lines .dialogue').count() >= 2, 'The lines stay in view while the camera runs');
   assert.match(await page.locator('.tape-lines .my-line').first().innerText(), /I waited up/, 'The actor can read their own line on this screen');
 
+  // The lines follow the scene, so nobody has to scroll while acting.
+  const scrollTop = () => page.evaluate(() => document.querySelector('.tape-lines')?.scrollTop ?? -1);
+  assert.equal(await scrollTop(), 0);
+  await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = node.duration - 0.2; node.dispatchEvent(new Event('timeupdate')); });
+  await until('the script to follow the scene', () => (document.querySelector('.tape-lines')?.scrollTop ?? 0) > 0);
+
+  // The script can move over the camera so the eyeline stays near the lens.
+  await page.evaluate(() => document.querySelector('#tape-overlay').click());
+  await until('the script to move over the camera', () => !!document.querySelector('.tape-frame .tape-overlay'));
+  const placed = () => page.evaluate(() => { const overlay = document.querySelector('.tape-overlay'); return { left: overlay.style.left, top: overlay.style.top }; });
+  const before = await placed();
+  await page.locator('.tape-grip').focus();
+  for (let press = 0; press < 5; press++) await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowLeft');
+  const nudged = await placed();
+  assert.notDeepEqual(nudged, before, 'Arrow keys move the script without a mouse');
+  assert.ok(parseFloat(nudged.top) < parseFloat(before.top), 'Up moves it up');
+  const grip = await page.locator('.tape-grip').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 90, grip.y + grip.height / 2 + 40, { steps: 6 });
+  await page.mouse.up();
+  const dragged = await placed();
+  assert.notDeepEqual(dragged, nudged, 'Dragging the handle moves the script');
+  await until('the move to be saved', () => document.querySelector('#project-save-status')?.textContent === 'Saved locally');
+  await page.reload();
+  await until('the self-tape screen after a reload', () => { const tape = document.querySelector('.selftape-screen'); return !!tape && !tape.hidden; });
+  await until('the script to come back over the camera', () => !!document.querySelector('.tape-overlay'));
+  assert.deepEqual(await placed(), dragged, 'Where the script was left is where it comes back');
+  assert.equal(await page.evaluate(() => document.querySelector('.tape-frame .tape-lines .dialogue') !== null), true, 'The lines are still the ones over the camera');
+  await page.evaluate(() => document.querySelector('[data-action="tape-centre"]').click());
+  await until('the script to go back under the lens', () => document.querySelector('.tape-overlay')?.style.left === '50%');
+  await page.evaluate(() => document.querySelector('#tape-overlay').click());
+  await until('the script to sit beside the camera again', () => !document.querySelector('.tape-overlay'));
+
+  // The reload above released the camera, which is the point of it. Ask again before recording.
+  await press('camera-on');
+  await until('the camera to open for the take', () => !!document.querySelector('#tape-preview')?.srcObject);
   await press('record-start');
   await until('the countdown', () => !!document.querySelector('.tape-countdown'));
   await until('recording to start', () => !!document.querySelector('.tape-frame.is-recording'), 15000);
