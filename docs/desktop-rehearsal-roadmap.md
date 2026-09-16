@@ -6,7 +6,23 @@ Status: design and safety checkpoint, 2026-09-14. Feature implementation has not
 
 Make Script Glow straightforward to install and use with separately configured Chatterbox, optional Ollama, and optional WhisperX. Preserve the existing working installation, all projects, voice assignments, and rendered audio. Ship useful increments rather than replacing the application in one rewrite.
 
-The first batch covers in-app Connections, project management, and Windows desktop packaging. Later batches add manual rehearsal tools, personal-voice guidance, and optional microphone cueing. All six phases below are in the roadmap; completing the first batch does not complete the request.
+The first batch covers in-app Connections, project management, and Windows desktop packaging. Later batches add manual rehearsal tools, personal-voice guidance, optional microphone cueing, and self-tape recording. All seven phases below are in the roadmap; completing the first batch does not complete the request.
+
+## Priority order
+
+Phase numbers below are names, not the build order. Build in this order instead:
+
+| Order | Phase | Why now |
+|-------|-------|---------|
+| 1 | Phase 4, practice controls | The one confirmed user is the owner. This is what he uses every day. No new trust boundary, no install, no external service. |
+| 2 | Phase 7, self-tape recording | The only phase that produces a thing the actor sends to somebody. The app is already the off-camera reader, which is the hard part of a self-tape. Needs the Phase 4 wait and resume states. |
+| 3 | Phase 2, project essentials | Small and safe. Build the resume-last-project-and-position part first; rename, duplicate, and archive can wait. |
+| 4 | Phase 1, Settings and Connections | The gate for a second user. Build it when a second person actually tries to install, not before. |
+| 5 | Phase 5, personal voice | Small once Phase 1 exists. Selecting a registered voice is a short job. |
+| 6 | Phase 3, desktop installer | The largest cost in the roadmap: Rust toolchain, packaging, migration, signing. It only pays off if strangers arrive. Wait for a request for an installer. |
+| 7 | Phase 6, WhisperX cueing | Highest cost and lowest certainty. Speech-to-text cannot reliably prove the right line was spoken. Phase 4 manual cueing covers almost all of the benefit. Defer with no date. |
+
+Reason for the order: the public release on 2026-09-15 has produced no traffic yet. Work aimed at unknown future users is speculative. Work the owner uses tomorrow is not.
 
 ## Verified starting point
 
@@ -15,7 +31,7 @@ The first batch covers in-app Connections, project management, and Windows deskt
 - Connections load from an operator-authored file at startup. There is no writable Connections API or settings screen.
 - Local Chatterbox supports named voices and WAV generation, but has no voice-registration/upload endpoint. WhisperX is health-checked; the app does not yet record/transcribe rehearsal audio.
 - Baseline: `npm test` passed 62 tests. Both `npm audit` and `npm audit --omit=dev` reported zero vulnerabilities. These checks are not a complete security review.
-- Git has no commits. Current source is untracked; no baseline commit or push has been made.
+- Git has 4 commits on `main`, pushed to the public repository `Mariano215/script-glow`. Version 0.1.0 was released with a README and a demo video on 2026-09-15. Phase 0 is complete.
 - Rust tooling is not installed at the standard user location or available on PATH. Windows C++ Build Tools, a Windows SDK, and WebView2 are present; actual compilation must establish compatibility.
 
 ## Safety boundaries requiring acknowledgment
@@ -42,7 +58,7 @@ Implementation will put a concise threat-model comment at the primary service/se
 
 Sources: [Tauri architecture](https://v2.tauri.app/concept/architecture/), [bundling a Node sidecar](https://v2.tauri.app/learn/sidecar-nodejs/), [localhost security considerations](https://v2.tauri.app/plugin/localhost/), [platform prerequisites](https://v2.tauri.app/start/prerequisites/), [distribution](https://v2.tauri.app/distribute/).
 
-## Phase 0 — protect the baseline
+## Phase 0 — protect the baseline (done, 2026-09-15)
 
 Tasks:
 
@@ -99,12 +115,13 @@ Tasks:
 
 1. Extract deterministic playback control with explicit paused, playing, and waiting states.
 2. Add previous/next cue, optional wait-for-me at the user's turn, and Space/manual resume. Do not capture shortcuts while typing or using a dialog.
-3. Add first-letter hints and selected-exchange A/B looping. Keep full screenplay geometry and separate personal/spoken highlights.
-4. Store practice preferences per project without modifying audio render identity. Reset transient state on project/scene changes and recover from audio errors.
+3. Add one Reveal control with three levels: full text, first letter only, and hidden (listen only). Hidden means the user hears the scene and sees no dialogue at all. Hide the text visually, but keep the elements in the page, so scroll position, soft follow, and the current-line highlight keep working and the layout does not jump. A per-line Show button reveals one line without leaving the level.
+4. Add selected-exchange A/B looping. Keep full screenplay geometry and separate personal/spoken highlights.
+5. Store practice preferences per project, including the Reveal level, without modifying audio render identity. Reset transient state on project/scene changes and recover from audio errors.
 
 Files: new `src/playback.ts`, `tests/playback.test.ts`, `verification/practice-controls.mjs`; `src/main.ts`, `src/screenplay.css`, `src/style.css`; project preference validation and tests.
 
-Acceptance: cue navigation and waits work at all offered playback rates, including delayed time updates; resume skips the user's silent span correctly; looping respects selected boundaries; hidden lines stay hidden until requested; keyboard/mouse controls agree; no new TTS request is needed for these controls; mobile and desktop screenshots preserve screenplay layout.
+Acceptance: cue navigation and waits work at all offered playback rates, including delayed time updates; resume skips the user's silent span correctly; looping respects selected boundaries; hidden lines stay hidden until requested; at the hidden level no dialogue text is readable on screen or in a screenshot, and the scene still plays, follows, and highlights the current line; keyboard/mouse controls agree; no new TTS request is needed for these controls; mobile and desktop screenshots preserve screenplay layout.
 
 ## Phase 5 — personal voice setup
 
@@ -133,6 +150,24 @@ Files: new `src/microphone.ts`, `server/transcription.js`, `tests/transcription.
 
 Acceptance: permission denial, empty speech, partial/wrong lines, slow/offline STT, project switches, and GPU contention cannot trap playback or advance the wrong project. No microphone starts automatically. No raw recording persists by default. Real WebView microphone checks supplement mocked tests; local live audio testing requires the user's explicit recording action.
 
+## Phase 7 — self-tape recording
+
+Record the actor performing a scene against the existing cast playback, then save the take as a local video file the actor can submit.
+
+Tasks:
+
+1. Add an explicit Record button on the rehearsal screen. Camera and microphone start only after the user presses it and grants permission. Reuse the Phase 6 permission, stop, and release rules, with camera added.
+2. Record with the browser `MediaRecorder` API to a single local file. Do not stream video to any server. Check the accepted container first: casting sites usually want `.mp4`, and `MediaRecorder` support for `video/mp4` varies by browser. Confirm `MediaRecorder.isTypeSupported('video/mp4')` before choosing WebM, because a take nobody can upload is a take nobody wants. Reuse the Phase 4 paused/playing/waiting playback states so the take starts, waits, and ends with the scene.
+3. Mix the cast audio into the take. Route the rendered WAV playback and the microphone into one `AudioContext` destination, and combine that track with the camera track.
+4. Store takes per project under a `takes/` folder with a plain name, for example `scene-3-take-2.webm`. List, play, rename, and delete takes. Deleting a take never touches renders or the project manifest.
+5. Add a countdown before recording starts and a hard duration cap. Show a clear recording indicator whenever the camera is live.
+
+Files: new `src/selftape.ts`, `tests/selftape.test.ts`, `verification/self-tape.mjs`; `server/projects.js` for take storage and listing; `src/main.ts`, `src/style.css`; `docs/self-tape.md`.
+
+Acceptance: a take plays back with the actor and the cast audible together and in sync. Permission denial, device unplug, project switch, and navigation stop the recording and release the camera. No take leaves the machine. A failed or cancelled take leaves no partial file visible. Takes are excluded from installers and from ordinary project backups unless the user exports them.
+
+Depends on Phase 4 playback states. Phase 6 microphone cueing is optional for this phase; a self-tape can use manual cue advance.
+
 ## Verification commands
 
 Existing baseline commands, all run against this repo:
@@ -158,6 +193,8 @@ node --test tests/playback.test.ts
 node verification/practice-controls.mjs
 node --test tests/transcription.test.js
 node verification/whisperx-practice.mjs
+node --test tests/selftape.test.ts
+node verification/self-tape.mjs
 ```
 
 `desktop:build` will be added with desktop scaffolding. Expected result: tests exit 0, strict TypeScript/build succeeds, isolated browser suites produce screenshots, and the desktop build produces a platform installer. Creating an installer is not equivalent to validating it on a clean machine.
@@ -166,7 +203,7 @@ Every feature starts with a failing targeted test, then the smallest implementat
 
 ## Deferred / not authorized by this rollout
 
-Docker orchestration; hosted accounts/sync; cloud-provider billing and API-key storage; full Rust backend rewrite; automatic model/voice downloads; public release or push; changes to the external inference servers; automatic self-tape capture; unsupported generic voice upload. Signing/notarization credentials and native test devices may be external release prerequisites.
+Docker orchestration; hosted accounts/sync; cloud-provider billing and API-key storage; full Rust backend rewrite; automatic model/voice downloads; public release or push; changes to the external inference servers; automatic or unattended self-tape capture (Phase 7 covers user-started recording only); uploading or sharing takes to any casting service; unsupported generic voice upload. Signing/notarization credentials and native test devices may be external release prerequisites.
 
 ## Handoff checkpoint
 
