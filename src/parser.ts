@@ -144,3 +144,14 @@ One more cup. Then we go.
 
 MARCUS
 Then we go.`;
+
+// Script text is user data, so the name is escaped before it becomes a pattern.
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// "In this scene" means the character speaks, or a stage direction names them.
+// A mention inside someone else's dialogue is talk about them, not their presence.
+export function sceneIncludes(scene: Scene, role: string): boolean {
+  const name = role.trim();
+  if (!name) return false;
+  const named = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i');
+  return scene.lines.some(line => line.kind === 'dialogue' ? line.character === role : named.test(line.text));
+}

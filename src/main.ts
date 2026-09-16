@@ -6,8 +6,9 @@ import './screenplay.css';
 import './casting.css';
 import './projects.css';
 import './studio.css';
-import { highlightDefaults, readHighlights, highlightedCharacter, safeColor, type HighlightPreferences } from './highlights';
-import { parseScript, SAMPLE, type Scene } from './parser';
+import { highlightDefaults, readHighlights, highlightedCharacter, lineHidden, safeColor, type HighlightPreferences } from './highlights';
+import { parseScript, sceneIncludes, SAMPLE, type Scene } from './parser';
+import { cueRate } from './playback';
 import { inferCharacters, assignCast, resolvedGender, voiceGenders, voiceOwners, validGuesses, withNameGuesses, type NameGuesses, type GenderChoice } from './casting';
 import { voiceCatalog } from './voice-catalog';
 import { openHelp } from './help';
@@ -15,12 +16,12 @@ import { openHelp } from './help';
 interface Cue { lineId: string; start: number; end: number; character: string }
 interface RenderResult { fullUrl: string; practiceUrl: string; duration: number; cues: Cue[] }
 interface Job { id: string; status: 'queued' | 'running' | 'complete' | 'error'; completed: number; total: number; error?: string; result?: RenderResult }
-interface Preferences extends HighlightPreferences { source: string; name: string; role: string; cast: Record<string, string>; guesses: NameGuesses; genders: Record<string, GenderChoice>; manualVoices: Record<string, boolean>; sceneId: string; gap: number; directions: boolean; hide: boolean; follow: boolean; loop: boolean; rate: number; mode: 'full' | 'practice' }
-const defaults: Preferences = { ...highlightDefaults, source: SAMPLE, name: 'The Last Light', role: 'MARCUS', cast: {}, guesses: {}, genders: {}, manualVoices: {}, sceneId: 'scene-1', gap: 1, directions: false, hide: false, follow: true, loop: false, rate: 1, mode: 'full' };
+interface Preferences extends HighlightPreferences { source: string; name: string; role: string; cast: Record<string, string>; guesses: NameGuesses; genders: Record<string, GenderChoice>; manualVoices: Record<string, boolean>; sceneId: string; gap: number; directions: boolean; hide: boolean; listen: boolean; follow: boolean; loop: boolean; rate: number; mode: 'full' | 'practice' }
+const defaults: Preferences = { ...highlightDefaults, source: SAMPLE, name: 'The Last Light', role: 'MARCUS', cast: {}, guesses: {}, genders: {}, manualVoices: {}, sceneId: 'scene-1', gap: 1, directions: false, hide: false, listen: false, follow: true, loop: false, rate: 1, mode: 'full' };
 function restored(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem('script-glow:v1') || '{}') as Partial<Preferences>;
-    return { ...defaults, ...saved, ...readHighlights(saved), guesses: validGuesses(saved.guesses), source: typeof saved.source === 'string' ? saved.source : SAMPLE, cast: saved.cast && typeof saved.cast === 'object' ? saved.cast : {}, gap: Math.min(5, Math.max(0, Number(saved.gap ?? 1))), rate: [0.75, 1, 1.25, 1.5].includes(Number(saved.rate)) ? Number(saved.rate) : 1 };
+    return { ...defaults, ...saved, ...readHighlights(saved), guesses: validGuesses(saved.guesses), source: typeof saved.source === 'string' ? saved.source : SAMPLE, cast: saved.cast && typeof saved.cast === 'object' ? saved.cast : {}, hide: saved.hide === true, listen: saved.listen === true, gap: Math.min(5, Math.max(0, Number(saved.gap ?? 1))), rate: [0.75, 1, 1.25, 1.5].includes(Number(saved.rate)) ? Number(saved.rate) : 1 };
   } catch { return { ...defaults }; }
 }
 let prefs = restored();
@@ -106,6 +107,8 @@ let displayedSceneId = '';
 let displayedSource = '';
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const audio = document.querySelector<HTMLAudioElement>('#scene-audio')!;
+const currentCue = (at = audio.currentTime) => result?.cues.find(item => at >= item.start && at < item.end);
+const applyRate = () => { audio.playbackRate = cueRate(prefs, currentCue()?.character); };
 let previewAudio: HTMLAudioElement | null = null;
 let previewVoice = '';
 let previewVersion = 0;
@@ -541,7 +544,7 @@ function render() {
       <div class="sidebar-heading">YOUR WORKSPACE <span>01</span></div>
       <div class="project"><span class="project-icon">${icon('book')}</span><div><strong>${esc(prefs.name)}</strong><small>${parsed.scenes.length} scenes · ${parsed.characters.length} characters</small></div></div>
       <div class="section-label">SCENES <span>${String(parsed.scenes.length).padStart(2, '0')}</span></div>
-      <nav class="scenes">${parsed.scenes.map((item, index) => `<button class="scene-tab ${current?.id === item.id ? 'selected' : ''}" data-action="scene" data-id="${esc(item.id)}"><span class="scene-number">${String(index + 1).padStart(2, '0')}</span><span><strong>${esc(pretty(item.title.replace(/^(INT\.?|EXT\.?)\s*/i, '')))}</strong><small>${item.lines.filter(line => line.kind === 'dialogue').length} dialogue lines</small></span>${current?.id === item.id ? '<span class="scene-dot"></span>' : ''}</button>`).join('')}</nav>
+      <nav class="scenes">${parsed.scenes.map((item, index) => { const yours = sceneIncludes(item, prefs.role); return `<button class="scene-tab ${current?.id === item.id ? 'selected' : ''} ${yours ? 'has-role' : ''}" data-action="scene" data-id="${esc(item.id)}" ${yours ? `title="${esc(prefs.role)} is in this scene"` : ''}><span class="scene-number">${String(index + 1).padStart(2, '0')}</span><span><strong>${esc(pretty(item.title.replace(/^(INT\.?|EXT\.?)\s*/i, '')))}</strong><small>${item.lines.filter(line => line.kind === 'dialogue').length} dialogue lines${yours ? ' · YOU' : ''}</small></span>${current?.id === item.id ? '<span class="scene-dot"></span>' : ''}</button>`; }).join('')}</nav>
       <div class="sidebar-bottom"><div class="local-badge"><span class="status-dot ${ttsOnline ? 'online' : ''}"></span> ${connectionChecked ? ttsOnline ? 'Voices connected' : 'Voices not connected' : 'Checking voices…'}</div><p>Your words stay yours.<br>Scripts & audio stay local.</p><button class="text-link" data-action="reconnect">Check connection ${icon('chevron', 12)}</button></div>
     </aside>
     <main class="main">
@@ -551,9 +554,9 @@ function render() {
       ${connectionChecked && !ttsOnline ? `<div class="notice error voices-offline" role="status"><span><strong>Voices are not connected.</strong> Script Glow cannot make audio until its voice service is running.</span><span class="notice-actions"><button type="button" data-action="reconnect">Check again</button><button type="button" data-action="help">How to fix</button></span></div>` : ''}
       ${parsed.warnings.map(warning => `<div class="notice" role="status">${esc(warning)}</div>`).join('')}
       <div class="workspace-grid">
-        <section class="script-panel" aria-label="Script scene"><div class="script-toolbar"><div><span class="live-dot"></span> ${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')} <span class="muted">/ ${String(parsed.scenes.length).padStart(2, '0')}</span><span class="toolbar-divider"></span><span>THE SCRIPT</span></div><label class="hide-control">${icon('eye', 16)} Hide my lines <input type="checkbox" id="hide-lines" ${prefs.hide ? 'checked' : ''}><span class="switch"></span></label></div>
+        <section class="script-panel" aria-label="Script scene"><div class="script-toolbar"><div><span class="live-dot"></span> ${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')} <span class="muted">/ ${String(parsed.scenes.length).padStart(2, '0')}</span><span class="toolbar-divider"></span><span>THE SCRIPT</span></div><div class="reveal-controls"><label class="hide-control">${icon('eye', 16)} Hide <span class="wide-only">my lines</span> <input type="checkbox" id="hide-lines" ${prefs.hide ? 'checked' : ''} ${prefs.listen ? 'disabled' : ''}><span class="switch"></span></label><label class="hide-control" title="Hide the whole scene and rehearse by ear">Listen <span class="wide-only">only</span> <input type="checkbox" id="listen-only" ${prefs.listen ? 'checked' : ''}><span class="switch"></span></label></div></div>
           <div class="script-page" id="script-page"><div class="script-meta"><span>${esc(prefs.name.toUpperCase())}</span><span>${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')}</span></div><h2>${esc(current?.title || 'Your next scene starts here')}</h2><div class="scene-rule"></div>
-            ${current?.lines.map(line => line.kind === 'direction' ? `<p class="direction ${line.id === activeLine ? 'active' : ''}" data-line="${esc(line.id)}">${esc(line.text)}</p>` : `<article class="dialogue ${line.character === prefs.role ? 'my-line' : ''} ${line.character === highlightedCharacter(prefs, prefs.role) ? 'character-highlight' : ''} ${line.id === activeLine ? 'active' : ''}" data-line="${esc(line.id)}"><div class="character-label">${esc(line.character)} ${line.character === prefs.role ? '<span>YOU</span>' : ''}</div>${prefs.hide && line.character === prefs.role && !revealed.has(line.id) ? `<button class="hidden-line" data-action="reveal" data-id="${esc(line.id)}" aria-label="Reveal your line"><span class="hidden-stroke"></span><span class="hidden-stroke short"></span><small>Click to reveal your line</small></button>` : `<p>${esc(line.text)}</p>`}</article>`).join('') || '<p class="empty-copy">Import a script or open the editor to begin.</p>'}
+            ${current?.lines.map(line => line.kind === 'direction' ? `<p class="direction ${line.id === activeLine ? 'active' : ''} ${prefs.listen ? 'listening' : ''}" data-line="${esc(line.id)}">${esc(line.text)}</p>` : `<article class="dialogue ${prefs.listen && !revealed.has(line.id) ? 'listening' : ''} ${line.character === prefs.role ? 'my-line' : ''} ${line.character === highlightedCharacter(prefs, prefs.role) ? 'character-highlight' : ''} ${line.id === activeLine ? 'active' : ''}" data-line="${esc(line.id)}"><div class="character-label">${esc(line.character)} ${line.character === prefs.role ? '<span>YOU</span>' : ''}</div>${lineHidden(prefs, line.character === prefs.role, revealed.has(line.id)) ? `<button class="hidden-line" data-action="reveal" data-id="${esc(line.id)}" aria-label="Reveal ${line.character === prefs.role ? 'your line' : 'this line'}"><span class="hidden-stroke"></span><span class="hidden-stroke short"></span><small>Click to reveal ${line.character === prefs.role ? 'your line' : 'this line'}</small></button>` : `<p>${esc(line.text)}</p>`}</article>`).join('') || '<p class="empty-copy">Import a script or open the editor to begin.</p>'}
             <div class="end-scene"><span></span> END OF SCENE <span></span></div>
           </div><div class="script-footer"><span><span class="role-dot"></span> Your lines in sage</span><span>${dialogue.length} lines <span class="muted">·</span> ${mine} yours</span></div>
         </section>
@@ -575,7 +578,7 @@ function render() {
   document.querySelector('.sidebar')?.scrollTo({ top: sidebarTop, behavior: 'instant' });
   syncActiveLine(!audio.paused);
   updatePlaybackStatus();
-  audio.loop = prefs.loop; audio.playbackRate = prefs.rate;
+  audio.loop = prefs.loop; applyRate();
   const replacement = focusSelector ? app.querySelector<HTMLElement>(focusSelector) : null;
   if (replacement?.getClientRects().length && !replacement.matches(':disabled')) replacement.focus({ preventScroll: true });
 }
@@ -727,7 +730,8 @@ app.addEventListener('change', async event => {
   if (target.id === 'line-gap') { prefs.gap = Number(target.value); invalidate(); }
   if (target.id === 'directions') { prefs.directions = target.checked; castDefaults(); invalidate(); }
   if (target.id === 'hide-lines') { prefs.hide = target.checked; revealed.clear(); persist(); }
-  if (target.id === 'playback-rate') { prefs.rate = Number(target.value); audio.playbackRate = prefs.rate; persist(); }
+  if (target.id === 'listen-only') { prefs.listen = target.checked; revealed.clear(); persist(); }
+  if (target.id === 'playback-rate') { prefs.rate = Number(target.value); applyRate(); persist(); }
   if (target.id !== 'seek') render();
 });
 fileInput.addEventListener('change', async () => {
@@ -753,12 +757,13 @@ audio.addEventListener('timeupdate', () => {
   const position = audio.currentTime;
   const seek = document.querySelector<HTMLInputElement>('#seek'); if (seek && document.activeElement !== seek) seek.value = String(position);
   const currentTime = document.querySelector('#current-time'); if (currentTime) currentTime.textContent = time(position);
-  const nextLine = result?.cues.find(item => position >= item.start && position < item.end)?.lineId || '';
-  if (nextLine !== activeLine) syncActiveLine(true);
+  const cue = currentCue(position);
+  audio.playbackRate = cueRate(prefs, cue?.character);
+  if ((cue?.lineId || '') !== activeLine) syncActiveLine(true);
   updatePlaybackStatus();
 });
 function syncActiveLine(follow: boolean) {
-  const cue = result?.cues.find(item => audio.currentTime >= item.start && audio.currentTime < item.end);
+  const cue = currentCue();
   activeLine = cue?.lineId || '';
   let activeElement: HTMLElement | undefined;
   document.querySelectorAll<HTMLElement>('[data-line]').forEach(element => {
@@ -785,7 +790,7 @@ audio.addEventListener('play', () => { stopVoicePreview(); syncActiveLine(true);
 function updatePlaybackStatus() {
   const status = document.querySelector('#player-status');
   if (!status || !result) return;
-  const cue = result.cues.find(item => audio.currentTime >= item.start && audio.currentTime < item.end);
+  const cue = currentCue();
   status.textContent = audio.paused ? 'Ready to rehearse' : cue ? prefs.mode === 'practice' && cue.character === prefs.role ? 'Your turn — speak your line' : `${pretty(cue.character)} is speaking` : 'Ready for the next cue';
 }
 function updatePlayButton() { const button = document.querySelector('[data-action="play"]'); if (button) { button.innerHTML = icon(audio.paused ? 'play' : 'pause', 21); button.setAttribute('aria-label', `${audio.paused ? 'Play' : 'Pause'} ${scene()?.id === 'full-script' ? 'full script' : 'scene'}`); } updatePlaybackStatus(); }

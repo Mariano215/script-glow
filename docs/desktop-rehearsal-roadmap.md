@@ -111,6 +111,8 @@ Acceptance: a Windows machine without Node/Rust can install, launch offline, imp
 
 ## Phase 4 — manual practice controls
 
+Built so far on `feature/practice-controls`: listen only, the actor's scene marks, and the playback-speed rule below. Cue navigation, wait-for-me, A/B looping, and first-letter hints are not built yet.
+
 Tasks:
 
 1. Extract deterministic playback control with explicit paused, playing, and waiting states.
@@ -118,10 +120,12 @@ Tasks:
 3. Add one Reveal control with three levels: full text, first letter only, and hidden (listen only). Hidden means the user hears the scene and sees no dialogue at all. Hide the text visually, but keep the elements in the page, so scroll position, soft follow, and the current-line highlight keep working and the layout does not jump. A per-line Show button reveals one line without leaving the level.
 4. Add selected-exchange A/B looping. Keep full screenplay geometry and separate personal/spoken highlights.
 5. Store practice preferences per project, including the Reveal level, without modifying audio render identity. Reset transient state on project/scene changes and recover from audio errors.
+6. Keep the actor's own pause at 1x. In practice mode their line is a baked silence, so playing the file faster would shorten the space they speak into. Every other cue follows the chosen speed. In full cast the app reads their line aloud, so there it follows the speed like any other line.
+7. Mark every scene in the sidebar where the actor appears, including a scene where a stage direction names them but they never speak. Being named inside another character's dialogue is not an appearance. Give the mark text as well as colour.
 
 Files: new `src/playback.ts`, `tests/playback.test.ts`, `verification/practice-controls.mjs`; `src/main.ts`, `src/screenplay.css`, `src/style.css`; project preference validation and tests.
 
-Acceptance: cue navigation and waits work at all offered playback rates, including delayed time updates; resume skips the user's silent span correctly; looping respects selected boundaries; hidden lines stay hidden until requested; at the hidden level no dialogue text is readable on screen or in a screenshot, and the scene still plays, follows, and highlights the current line; keyboard/mouse controls agree; no new TTS request is needed for these controls; mobile and desktop screenshots preserve screenplay layout.
+Acceptance: cue navigation and waits work at all offered playback rates, including delayed time updates; resume skips the user's silent span correctly; looping respects selected boundaries; hidden lines stay hidden until requested; at the hidden level no dialogue text is readable on screen or in a screenshot, and the scene still plays, follows, and highlights the current line; keyboard/mouse controls agree; a speed change never shortens the actor's own pause in practice mode and always applies in full cast; scene marks follow a change of role; no new TTS request is needed for these controls; mobile and desktop screenshots preserve screenplay layout.
 
 ## Phase 5 — personal voice setup
 
