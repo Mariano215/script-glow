@@ -50,7 +50,7 @@ try {
   }
   assert.equal(completed.status, 'complete', 'Legacy render completes');
   const legacyBytes = Buffer.from(await (await fetch(base + completed.result.fullUrl)).arrayBuffer());
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }));
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   await context.addInitScript(({ preferences, entry }) => {
     if (!localStorage.getItem('script-glow:v1')) {
@@ -60,7 +60,9 @@ try {
   }, { preferences, entry: [JSON.stringify(legacyInput), completed.result] });
   const watch = page => { page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept()); return page; };
   const page = watch(await context.newPage());
-  const saved = async target => target.waitForFunction(() => document.querySelector('#project-save-status')?.textContent === 'Saved locally');
+  const saved = async target => target.waitForFunction(() => document.querySelector('#project-save-status')?.textContent === 'Saved locally', null, { polling: 250 });
+  // The saved projects and backups live on the Projects screen now.
+  const showProjects = async target => { await target.evaluate(() => { location.hash = '#projects'; }); await target.waitForFunction(() => { const screen = document.querySelector('.projects-screen', null, { polling: 250 }); return !!screen && !screen.hidden; }, null, { polling: 250 }); };
   const currentId = target => target.locator('#project-select').inputValue();
   const fullLink = target => target.locator('a[download][href$="-full.wav"]').first();
   const waitAudio = async target => { await fullLink(target).waitFor(); return fullLink(target).getAttribute('href'); };
@@ -85,7 +87,7 @@ try {
   let migrationAttempts = 0;
   await migrationRetry.route(`**/api/projects/${originalId}/renders`, route => ++migrationAttempts === 1 ? route.fulfill({ status: 503, json: { error: 'Temporary migration interruption.' } }) : route.continue());
   await migrationRetry.goto(base);
-  await migrationRetry.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('unavailable'));
+  await migrationRetry.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('unavailable'), null, { polling: 250 });
   await migrationRetry.locator('[data-action="retry-save"]').click(); await saved(migrationRetry);
   assert.equal(await currentId(migrationRetry), originalId, 'Interrupted migration resumes its original ID without duplicate project/conflict');
   assert.equal(await waitAudio(migrationRetry), migratedUrl);
@@ -114,17 +116,20 @@ try {
   assert.equal(renderRequests, renderedCount); assert.equal(ttsCalls, synthesizedCount);
 
   await page.locator('#file-input').setInputFiles({ name: 'Another script.txt', mimeType: 'text/plain', buffer: Buffer.from('SCENE 1\nDAVID: A separate project.\nELIZABETH: Keep the previous one.') });
-  await page.waitForFunction(old => document.querySelector('#project-select')?.value !== old && document.querySelector('#project-save-status')?.textContent === 'Saved locally', originalId);
+  await page.waitForFunction(old => document.querySelector('#project-select')?.value !== old && document.querySelector('#project-save-status')?.textContent === 'Saved locally', originalId, { polling: 250 });
   const importedId = await currentId(page);
   assert.equal((await api('/api/projects')).projects.length, 2);
   assert.equal((await api(`/api/projects/${originalId}`)).renders.length, 3, 'Import preserves old project and all render variants');
+  await showProjects(page);
   await page.locator('#project-select').selectOption(originalId); await saved(page);
   assert.equal(await waitAudio(page), sceneA);
   assert.equal(await page.locator('[data-cast="ELIZABETH"]').inputValue(), 'Stock-Mica');
 
   const clean = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const cleanPage = watch(await clean.newPage()); await cleanPage.goto(base); await saved(cleanPage);
+  await showProjects(cleanPage);
   assert.equal(await cleanPage.locator('#project-select option').count(), 2, 'Clean browser discovers disk library');
+  await showProjects(cleanPage);
   if (await currentId(cleanPage) !== originalId) { await cleanPage.locator('#project-select').selectOption(originalId); await saved(cleanPage); }
   assert.equal(await waitAudio(cleanPage), sceneA, 'No browser cache needed to recover render');
   assert.equal(await cleanPage.locator('[data-cast="ELIZABETH"]').inputValue(), 'Stock-Mica');
@@ -132,15 +137,17 @@ try {
   assert.equal(renderRequests, renderedCount);
 
   const downloadEvent = cleanPage.waitForEvent('download');
+  await showProjects(cleanPage);
   await cleanPage.locator('[data-action="backup-project"]').click();
   const download = await downloadEvent;
   assert.match(download.suggestedFilename(), /\.sgbackup$/);
   const backupPath = path.join(temp, 'roundtrip.sgbackup'); await download.saveAs(backupPath);
   assert.ok((await readFile(backupPath)).length > legacyBytes.length);
   const chooserEvent = cleanPage.waitForEvent('filechooser');
+  await showProjects(cleanPage);
   await cleanPage.locator('[data-action="restore-project"]').click();
   await (await chooserEvent).setFiles(backupPath);
-  await cleanPage.waitForFunction(old => document.querySelector('#project-select')?.value !== old && document.querySelector('#project-save-status')?.textContent === 'Saved locally', originalId);
+  await cleanPage.waitForFunction(old => document.querySelector('#project-select')?.value !== old && document.querySelector('#project-save-status')?.textContent === 'Saved locally', originalId, { polling: 250 });
   const restoredId = await currentId(cleanPage);
   assert.notEqual(restoredId, originalId); assert.notEqual(restoredId, importedId);
   const restored = await api(`/api/projects/${restoredId}`);
@@ -162,27 +169,31 @@ try {
   });
   await cleanPage.locator('#playback-rate').selectOption('1.5');
   await held;
+  await showProjects(cleanPage);
   await cleanPage.locator('#project-select').selectOption(originalId);
+  await showProjects(cleanPage);
   assert.ok(await cleanPage.locator('#project-select').isDisabled(), 'Transition locks before waiting for slow autosave');
   await cleanPage.locator('#project-select').evaluate((select, other) => { select.value = other; select.dispatchEvent(new Event('change', { bubbles: true })); }, importedId);
   await heldSave.continue(); await saved(cleanPage);
   assert.equal(await currentId(cleanPage), originalId, 'Second transition cannot supersede the locked transition');
   await cleanPage.unroute(`**/api/projects/${restoredId}`);
+  await showProjects(cleanPage);
   await cleanPage.locator('#project-select').selectOption(restoredId); await saved(cleanPage);
   await cleanPage.locator('#playback-rate').selectOption('1.25'); await saved(cleanPage);
 
   await cleanPage.route(`**/api/projects/${restoredId}/backup-info`, route => route.fulfill({ status: 413, json: { error: 'Backup exceeds the 4 GiB limit.' } }));
   let erroneousDownloads = 0; const countDownload = () => erroneousDownloads++;
   cleanPage.on('download', countDownload);
+  await showProjects(cleanPage);
   await cleanPage.locator('[data-action="backup-project"]').click();
-  await cleanPage.waitForFunction(() => document.querySelector('.notice.error')?.textContent.includes('4 GiB'));
+  await cleanPage.waitForFunction(() => document.querySelector('.notice.error')?.textContent.includes('4 GiB'), null, { polling: 250 });
   assert.equal(erroneousDownloads, 0, 'Failed backup preflight does not download an error document');
   cleanPage.off('download', countDownload); await cleanPage.unroute(`**/api/projects/${restoredId}/backup-info`);
 
   const projectRoute = `**/api/projects/${restoredId}`;
   await cleanPage.route(projectRoute, route => route.request().method() === 'PUT' ? route.abort('failed') : route.continue());
   await cleanPage.locator('#playback-rate').selectOption('1.5');
-  await cleanPage.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('Save failed'));
+  await cleanPage.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('Save failed'), null, { polling: 250 });
   assert.equal((await api(`/api/projects/${restoredId}`)).preferences.rate, 1.25, 'Failed autosave does not claim disk saved');
   assert.equal(await cleanPage.locator('#playback-rate').inputValue(), '1.5', 'Failed autosave keeps editable draft');
   await cleanPage.unroute(projectRoute);
@@ -193,7 +204,7 @@ try {
   assert.equal(await currentId(stale), restoredId);
   await cleanPage.locator('#playback-rate').selectOption('1'); await saved(cleanPage);
   await stale.locator('#playback-rate').selectOption('0.75');
-  await stale.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('Save conflict'));
+  await stale.waitForFunction(() => document.querySelector('#project-save-status')?.textContent.includes('Save conflict'), null, { polling: 250 });
   assert.equal((await api(`/api/projects/${restoredId}`)).preferences.rate, 1, 'Stale tab cannot overwrite newer settings');
   await stale.locator('[data-action="recover-project"]').click(); await saved(stale);
   const recoveredId = await currentId(stale);
@@ -215,6 +226,7 @@ try {
     const response = await route.fetch(); const document = await response.json();
     await route.fulfill({ response, json: { ...document, warnings: ['Recovered the previous project manifest. Review the latest changes before saving.'] } });
   });
+  await showProjects(cleanPage);
   await cleanPage.locator('#project-select').selectOption(originalId); await saved(cleanPage);
   assert.match(await cleanPage.locator('.notice').innerText(), /Recovered the previous project manifest/, 'Project switch preserves recovery warnings');
   await cleanPage.locator('#scene-audio').evaluate(audio => audio.dispatchEvent(new Event('error')));

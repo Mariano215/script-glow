@@ -9,6 +9,7 @@ import './studio.css';
 import { highlightDefaults, readHighlights, highlightedCharacter, lineHidden, safeColor, type HighlightPreferences } from './highlights';
 import { parseScript, sceneIncludes, SAMPLE, type Scene } from './parser';
 import { cueAt, cueRate, firstLetters, loopRange, shouldWait, stepCue, type Cue } from './playback';
+import { openRecorder, takeClock, takeContainer, takeLabel, takeNeedsConverting, type Take, type TakeRecorder } from './selftape';
 import { inferCharacters, assignCast, resolvedGender, voiceGenders, voiceOwners, validGuesses, withNameGuesses, type NameGuesses, type GenderChoice } from './casting';
 import { voiceCatalog } from './voice-catalog';
 import { openHelp } from './help';
@@ -29,7 +30,20 @@ let profiles = inferCharacters(prefs.source, parsed);
 let voices: string[] = [];
 let castingConfig = { preferredActorVoice: '', aliases: {} as Record<string, string>, previewUrl: '' };
 let profileReady = false;
-let screen: 'rehearsal' | 'cast' = location.hash === '#cast' ? 'cast' : 'rehearsal';
+const SCREENS = ['rehearsal', 'cast', 'selftape', 'projects'] as const;
+type Screen = typeof SCREENS[number];
+const screenFromHash = (): Screen => SCREENS.find(name => location.hash === `#${name}`) ?? 'rehearsal';
+let screen: Screen = screenFromHash();
+// Self-tape state. The camera is off until the actor turns it on and is released on every exit.
+const TAKE_LIMIT_MS = 5 * 60 * 1000;
+let recorder: TakeRecorder | null = null;
+let takes: Take[] = [];
+let countdown = 0;
+let takeNotice = '';
+let takeError = false;
+let reviewing = '';
+let takeBusy = false;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 let ttsOnline = false;
 let connectionChecked = false;
 let notice = '';
@@ -194,6 +208,8 @@ function adoptProject(document: ProjectDocument) {
   libraryReady = false;
   prefs = { ...defaults, ...document.preferences, ...readHighlights(document.preferences), guesses: validGuesses(document.preferences.guesses) };
   projectId = document.id; projectRevision = document.revision; lastSynced = JSON.stringify(prefs);
+  // Takes belong to one project: drop the old list, release the camera, and read the new one.
+  takes = []; reviewing = ''; takeNotice = ''; takeError = false; void closeCamera(); void loadTakes().then(render);
   saveError = ''; saveConflict = false; libraryError = ''; aiEpoch++; stagedGuesses = {}; aiMessage = '';
   parsed = parseScript(prefs.source); cacheSource = prefs.source;
   completedScenes.clear();
@@ -251,6 +267,7 @@ async function openLibrary() {
 }
 async function switchProject(id: string) {
   if (!id || id === projectId || busy() || libraryBusy) return;
+  if (recorder?.recording && !confirm('A take is still recording. Switch project and lose it?')) return;
   libraryBusy = true; render();
   try {
     if (!await saveProjectNow()) throw new Error(saveError || 'Save the current project before switching.');
@@ -447,6 +464,13 @@ function finishRenderUI() {
   castScreen.className = 'cast-screen'; castScreen.setAttribute('aria-label', 'Cast setup');
   castScreen.append(document.querySelector('.cast-card')!);
   document.querySelector('.workspace-grid')!.after(castScreen);
+  const libraryScreen = document.createElement('section');
+  libraryScreen.className = 'projects-screen'; libraryScreen.setAttribute('aria-label', 'Projects');
+  castScreen.after(libraryScreen);
+  const tapeScreen = document.createElement('section');
+  tapeScreen.className = 'selftape-screen'; tapeScreen.setAttribute('aria-label', 'Self-tape');
+  tapeScreen.innerHTML = takeMarkup();
+  libraryScreen.after(tapeScreen);
   settings.insertAdjacentHTML('beforeend', `<section class="settings-card highlight-card" aria-label="Script highlighter"><div class="card-heading"><h2>Mark your script</h2></div><label class="field-label" for="highlight-character">HIGHLIGHT CHARACTER</label><select id="highlight-character"><option value="@role" ${prefs.highlightCharacter === '@role' ? 'selected' : ''}>My role · ${esc(pretty(prefs.role))}</option><option value="" ${prefs.highlightCharacter === '' ? 'selected' : ''}>Off</option>${parsed.characters.map(name => `<option value="${esc(name)}" ${prefs.highlightCharacter === name ? 'selected' : ''}>${esc(pretty(name))}</option>`).join('')}</select><div class="highlight-colors"><label for="character-color"><input id="character-color" type="color" value="${safeColor(prefs.characterColor, highlightDefaults.characterColor)}"> Character lines</label><label for="spoken-color"><input id="spoken-color" type="color" value="${safeColor(prefs.spokenColor, highlightDefaults.spokenColor)}"> Playback line</label></div><p>Character marks stay visible. Playback uses its own color and marker. Colors save with this project.</p>${prefs.characterColor === prefs.spokenColor ? '<p class="highlight-warning">Same colors selected; the playback marker still identifies the current line.</p>' : ''}</section>`);
   document.querySelector('#my-role')!.parentElement!.insertAdjacentHTML('beforeend', '<a class="cast-shortcut" href="#cast">Configure cast & voices →</a>');
   const current = scene();
@@ -459,7 +483,8 @@ function finishRenderUI() {
   document.querySelector('.cast-list')!.insertAdjacentHTML('afterend', '<p class="voice-catalog-note">Accent labels describe references; delivery can vary.</p><p id="voice-preview-status" role="status" aria-live="polite"></p>');
   updatePreviewUI();
   document.querySelector('.scenes')!.insertAdjacentHTML('afterbegin', `<button class="scene-tab ${whole ? 'selected' : ''}" data-action="scope-script"><span class="scene-number">ALL</span><span><strong>Full script</strong><small>${parsed.scenes.length} scenes · ${parsed.scenes.reduce((n, item) => n + item.lines.filter(line => line.kind === 'dialogue').length, 0)} lines</small></span></button>`);
-  document.querySelector('.project')!.insertAdjacentHTML('afterend', `<section class="project-library" aria-label="Saved projects"><h2>PROJECT LIBRARY</h2><button class="new-project-button" type="button" data-action="import" title="Import a script as a separate project" ${importing || busy() || libraryBusy || !libraryReady ? 'disabled' : ''}>${icon('upload', 16)} ${importing ? 'Importing…' : 'New project'}</button><label for="project-select">Open saved project</label><select id="project-select" ${libraryBusy || !libraryReady || busy() ? 'disabled' : ''}>${projectList.map(item => `<option value="${esc(item.id)}" ${item.id === projectId ? 'selected' : ''}>${esc(item.name)}</option>`).join('') || '<option>Opening library…</option>'}</select><p id="project-save-status" role="status" aria-live="polite"></p><div class="project-actions"><button type="button" data-action="retry-save" hidden>Retry save / connection</button><button type="button" data-action="recover-project" hidden>Save draft as new project</button><button type="button" data-action="backup-project" ${!libraryReady || libraryBusy || busy() ? 'disabled' : ''}>Export backup</button><button type="button" data-action="restore-project" ${!libraryReady || libraryBusy || busy() ? 'disabled' : ''}>Restore backup</button></div><small>Script + cast + settings + saved audio.<br>New project imports PDF, Fountain, or text.<br>Restore backup opens a .sgbackup file.</small></section>`);
+  document.querySelector('.projects-screen')!.innerHTML = `<section class="project-library" aria-label="Saved projects"><div class="library-main"><h2>Open a project</h2><label for="project-select">Saved projects</label><select id="project-select" ${libraryBusy || !libraryReady || busy() ? 'disabled' : ''}>${projectList.map(item => `<option value="${esc(item.id)}" ${item.id === projectId ? 'selected' : ''}>${esc(item.name)}</option>`).join('') || '<option>Opening library…</option>'}</select><button class="button primary new-project-button" type="button" data-action="import" title="Import a script as a separate project" ${importing || busy() || libraryBusy || !libraryReady ? 'disabled' : ''}>${icon('upload', 16)} ${importing ? 'Importing…' : 'New project from a script'}</button><p class="library-note">A project keeps its script, cast, settings and saved audio together. New project imports a PDF, Fountain or text file.</p></div>
+    <div class="library-side"><h2>Backups</h2><div class="project-actions"><button type="button" class="button secondary" data-action="backup-project" ${!libraryReady || libraryBusy || busy() ? 'disabled' : ''}>Export backup</button><button type="button" class="button secondary" data-action="restore-project" ${!libraryReady || libraryBusy || busy() ? 'disabled' : ''}>Restore backup</button></div><p class="library-note">An export holds this project and its rendered audio, not your self-tapes. Restore opens a .sgbackup file as a separate project.</p><div class="project-actions"><button type="button" class="button secondary" data-action="retry-save" hidden>Retry save / connection</button><button type="button" class="button secondary" data-action="recover-project" hidden>Save draft as new project</button></div></div></section>`;
   for (const item of parsed.scenes) {
     const saved = completedScenes.get(JSON.stringify(renderInputs(item)));
     const label = saved?.fullUrl.startsWith(`/api/projects/${projectId}/audio/`) ? 'Audio ready' : saved ? 'Audio ready (not saved)' : 'Audio not made yet';
@@ -509,21 +534,155 @@ function finishRenderUI() {
   const footer = document.querySelector('.script-footer > span'); if (footer) footer.textContent = '12 pt Courier · Character marks + separate playback highlight';
   applyScreen();
 }
+const SCREEN_COPY: Record<Screen, [string, string]> = {
+  rehearsal: ['Make the scene yours.', 'Find your rhythm. Learn your lines. Be ready when it counts.'],
+  cast: ['Meet your cast.', 'Choose your character. Audition voices. Make every part distinct.'],
+  selftape: ['Put it on tape.', 'Record yourself against the cast you already made. The take stays on this machine.'],
+  projects: ['Your scripts.', 'Open another project, start a new one, or keep a backup of everything this project holds.'],
+};
+async function loadTakes() {
+  if (!projectId) { takes = []; return; }
+  try {
+    const response = await fetch(`/api/projects/${projectId}/takes`, { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Takes could not be listed.');
+    takes = (await response.json()).takes ?? [];
+  } catch (error) { takes = []; takeNotice = error instanceof Error ? error.message : 'Takes could not be listed.'; takeError = true; }
+}
+function tickClock() {
+  clearInterval(clockTimer);
+  if (!recorder?.recording) return;
+  // Update the clock in place: a full render would tear down the live preview element.
+  clockTimer = setInterval(() => {
+    const clock = document.querySelector('#tape-clock');
+    if (!clock || !recorder?.recording) { clearInterval(clockTimer); return; }
+    clock.textContent = takeClock(recorder.elapsed);
+  }, 500);
+}
+async function openCamera() {
+  if (recorder || takeBusy) return;
+  takeBusy = true; takeNotice = ''; takeError = false; render();
+  try { recorder = await openRecorder(audio); takeNotice = 'Camera ready. Nothing is recorded until you press Record.'; }
+  catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    takeNotice = /denied|NotAllowed/i.test(message) ? 'Camera and microphone permission was refused. Nothing was recorded.'
+      : /NotFound|NotReadable/i.test(message) ? 'No camera or microphone was available. Check that nothing else is using it.'
+      : message;
+    takeError = true;
+  } finally { takeBusy = false; render(); }
+}
+async function closeCamera() {
+  clearInterval(clockTimer);
+  countdown = 0;
+  if (!recorder) return;
+  const active = recorder;
+  recorder = null;
+  // A take stopped this way is abandoned on purpose, so nothing partial is ever listed.
+  active.release();
+  render();
+}
+function startTake() {
+  if (!recorder || recorder.recording || countdown) return;
+  countdown = 3;
+  render();
+  const step = () => setTimeout(() => {
+    if (!recorder) { countdown = 0; render(); return; }
+    countdown -= 1;
+    if (countdown > 0) { render(); step(); return; }
+    render();
+    if (result) { audio.currentTime = 0; void audio.play().catch(() => { /* a silent partner still records */ }); }
+    recorder.start(TAKE_LIMIT_MS, () => { takeNotice = `Recording reached the ${TAKE_LIMIT_MS / 60000} minute limit and was kept.`; takeError = false; void stopTake(); });
+    render(); tickClock();
+  }, 1000);
+  step();
+}
+async function stopTake() {
+  if (!recorder?.recording) return;
+  clearInterval(clockTimer);
+  audio.pause();
+  const active = recorder;
+  takeBusy = true; render();
+  try {
+    const recording = await active.stop();
+    if (!recording.blob.size) throw new Error('The take was empty, so nothing was saved.');
+    const label = takeLabel(sceneTitle(), takes.filter(take => take.sceneId === prefs.sceneId).length);
+    const query = new URLSearchParams({ scene: prefs.sceneId, ms: String(recording.ms), label });
+    const response = await fetch(`/api/projects/${projectId}/takes?${query}`, { method: 'POST', headers: { 'Content-Type': takeContainer(recording.type) }, body: recording.blob });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'The take could not be saved.');
+    const saved = await response.json();
+    takeNotice = `Kept as ${saved.label}.`; takeError = false;
+    await loadTakes();
+  } catch (error) { takeNotice = error instanceof Error ? error.message : 'The take could not be saved.'; takeError = true; }
+  finally { takeBusy = false; render(); }
+}
+async function takeRequest(file: string, init: RequestInit, failure: string) {
+  takeBusy = true; render();
+  try {
+    const response = await fetch(`/api/projects/${projectId}/takes/${file}`, init);
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || failure);
+    await loadTakes(); takeNotice = ''; takeError = false;
+  } catch (error) { takeNotice = error instanceof Error ? error.message : failure; takeError = true; }
+  finally { takeBusy = false; render(); }
+}
+function takeMarkup(): string {
+  const scene = sceneTitle();
+  const recording = !!recorder?.recording;
+  const rows = takes.map(take => `<li class="take-row ${take.file === reviewing ? 'selected' : ''}">
+      <input class="take-name" data-file="${esc(take.file)}" value="${esc(take.label)}" maxlength="100" aria-label="Name of this take" ${takeBusy ? 'disabled' : ''}>
+      <span class="take-meta">${takeClock(take.ms)} · ${(take.bytes / 1024 / 1024).toFixed(1)} MB</span>
+      <span class="take-actions"><button type="button" data-action="take-play" data-file="${esc(take.file)}">${take.file === reviewing ? 'Playing' : 'Play'}</button><a href="/api/projects/${esc(projectId)}/takes/${esc(take.file)}?download" download>Save</a><button type="button" data-action="take-delete" data-file="${esc(take.file)}" ${takeBusy ? 'disabled' : ''}>Delete</button></span>
+    </li>`).join('');
+  return `<div class="tape-stage">
+      <div class="tape-frame ${recording ? 'is-recording' : ''}">
+        <video id="tape-preview" muted playsinline autoplay></video>
+        ${recorder ? '' : '<p class="tape-off">Your camera is off. Nothing is recorded until you turn it on.</p>'}
+        ${countdown ? `<span class="tape-countdown" role="status">${countdown}</span>` : ''}
+        ${recording ? `<span class="tape-live" role="status"><span class="tape-dot"></span>REC <span id="tape-clock">${takeClock(recorder!.elapsed)}</span></span>` : ''}
+      </div>
+      <div class="tape-controls">
+        ${recorder
+          ? recording
+            ? '<button type="button" class="button primary" data-action="record-stop">Stop and keep this take</button>'
+            : `<button type="button" class="button primary" data-action="record-start" ${countdown || takeBusy ? 'disabled' : ''}>${countdown ? 'Starting…' : 'Record a take'}</button><button type="button" class="button secondary" data-action="camera-off" ${countdown || takeBusy ? 'disabled' : ''}>Turn camera off</button>`
+          : `<button type="button" class="button primary" data-action="camera-on" ${takeBusy ? 'disabled' : ''}>Turn on camera and microphone</button>`}
+      </div>
+      ${takeNotice ? `<p class="notice ${takeError ? 'error' : ''}" role="status">${esc(takeNotice)}</p>` : ''}
+      <p class="tape-note">${result ? `Recording plays <strong>${esc(scene)}</strong> from the top and captures you against it.` : `<strong>${esc(scene)}</strong> has no audio yet. You can record, but there is no scene partner until you make the audio on the Rehearsal screen.`} Wear headphones, or the cast comes through your microphone twice. Takes stop on their own after ${TAKE_LIMIT_MS / 60000} minutes.${recorder && takeNeedsConverting(recorder.type) ? ' This browser records WebM; some casting sites want MP4, so convert before you send it.' : ''}</p>
+    </div>
+    <aside class="tape-takes"><h2>Takes <span>${takes.length}</span></h2>
+      ${rows ? `<ul>${rows}</ul>` : '<p class="tape-empty">No takes yet. They are kept with this project, on this machine only, and are left out of project backups.</p>'}
+      ${reviewing ? `<video class="tape-review" controls autoplay src="/api/projects/${esc(projectId)}/takes/${esc(reviewing)}"></video>` : ''}
+    </aside>`;
+}
+const sceneTitle = () => { const current = scene(); return current ? pretty(current.title.replace(/^(INT\.?|EXT\.?)\s*/i, '')) : 'this scene'; };
+function syncTakePreview() {
+  const video = document.querySelector<HTMLVideoElement>('#tape-preview');
+  if (!video) return;
+  if (recorder && video.srcObject !== recorder.preview) video.srcObject = recorder.preview;
+  if (!recorder && video.srcObject) video.srcObject = null;
+}
 function applyScreen(focus = false) {
-  const cast = screen === 'cast';
-  document.querySelector<HTMLElement>('.workspace-grid')!.hidden = cast;
-  document.querySelector<HTMLElement>('.cast-screen')!.hidden = !cast;
+  document.querySelector<HTMLElement>('.workspace-grid')!.hidden = screen !== 'rehearsal';
+  document.querySelector<HTMLElement>('.cast-screen')!.hidden = screen !== 'cast';
+  const tape = document.querySelector<HTMLElement>('.selftape-screen');
+  if (tape) tape.hidden = screen !== 'selftape';
+  const library = document.querySelector<HTMLElement>('.projects-screen');
+  if (library) library.hidden = screen !== 'projects';
   document.querySelectorAll<HTMLAnchorElement>('[data-screen]').forEach(link => {
     if (link.dataset.screen === screen) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   const heading = document.querySelector<HTMLElement>('#screen-title')!;
-  heading.textContent = cast ? 'Meet your cast.' : 'Make the scene yours.';
-  heading.nextElementSibling!.textContent = cast ? 'Choose your character. Audition voices. Make every part distinct.' : 'Find your rhythm. Learn your lines. Be ready when it counts.';
+  const [title, blurb] = SCREEN_COPY[screen];
+  heading.textContent = title;
+  heading.nextElementSibling!.textContent = blurb;
+  syncTakePreview();
   if (focus) { heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }
 }
 window.addEventListener('hashchange', () => {
-  screen = location.hash === '#cast' ? 'cast' : 'rehearsal';
+  const leaving = screen;
+  screen = screenFromHash();
+  // Navigating away from the self-tape screen gives the camera back.
+  if (leaving === 'selftape' && screen !== 'selftape') void (recorder?.recording ? stopTake().then(closeCamera) : closeCamera());
   stopVoicePreview(); applyScreen(true);
   if (screen === 'rehearsal' && !audio.paused) requestAnimationFrame(() => syncActiveLine(true));
 });
@@ -558,7 +717,7 @@ function render() {
       <div class="sidebar-bottom"><div class="local-badge"><span class="status-dot ${ttsOnline ? 'online' : ''}"></span> ${connectionChecked ? ttsOnline ? 'Voices connected' : 'Voices not connected' : 'Checking voices…'}</div><p>Your words stay yours.<br>Scripts & audio stay local.</p><button class="text-link" data-action="reconnect">Check connection ${icon('chevron', 12)}</button></div>
     </aside>
     <main class="main">
-      <header class="topbar"><nav class="studio-menu" aria-label="Studio screens"><a href="#rehearsal" data-screen="rehearsal">Rehearsal</a><a href="#cast" data-screen="cast">Cast <span>${parsed.characters.length}</span></a></nav><div class="breadcrumb">Workspace <span>/</span> ${esc(prefs.name)}</div><button type="button" class="help-button" data-action="help" aria-haspopup="dialog">? Help</button><div class="private-pill"><span></span> PRIVATE STUDIO</div></header>
+      <header class="topbar"><nav class="studio-menu" aria-label="Studio screens"><a href="#rehearsal" data-screen="rehearsal">Rehearsal</a><a href="#cast" data-screen="cast">Cast <span>${parsed.characters.length}</span></a><a href="#selftape" data-screen="selftape">Self-tape${takes.length ? ` <span>${takes.length}</span>` : ''}</a><a href="#projects" data-screen="projects">Projects</a></nav><div class="breadcrumb">${esc(prefs.name)}</div><p id="project-save-status" class="save-status" role="status" aria-live="polite"></p><button type="button" class="help-button" data-action="help" aria-haspopup="dialog">? Help</button><div class="private-pill"><span></span> PRIVATE STUDIO</div></header>
       <section class="page-heading"><div><p class="eyebrow">A LITTLE PRACTICE. A BETTER PERFORMANCE.</p><h1 id="screen-title" tabindex="-1">Make the scene yours<span>.</span></h1><p>Find your rhythm. Learn your lines. Be ready when it counts.</p></div><button class="button secondary" data-action="edit">${icon('edit', 17)} Edit script</button></section>
       ${notice ? `<div class="notice ${noticeError ? 'error' : ''}" role="${noticeError ? 'alert' : 'status'}"><span>${esc(notice)}</span><button data-action="dismiss" aria-label="Dismiss notification">${icon('close', 16)}</button></div>` : ''}
       ${connectionChecked && !ttsOnline ? `<div class="notice error voices-offline" role="status"><span><strong>Voices are not connected.</strong> Script Glow cannot make audio until its voice service is running.</span><span class="notice-actions"><button type="button" data-action="reconnect">Check again</button><button type="button" data-action="help">How to fix</button></span></div>` : ''}
@@ -717,6 +876,18 @@ app.addEventListener('click', async event => {
   if (action === 'cue-back' || action === 'cue-forward') { const to = stepCue(result?.cues, audio.currentTime, action === 'cue-forward' ? 1 : -1); if (to !== null) { waitingFor = ''; audio.currentTime = to; } }
   if (action === 'mark-a' || action === 'mark-b') { const key = action === 'mark-a' ? 'loopA' : 'loopB'; const here = currentCue()?.lineId || ''; prefs[key] = prefs[key] === here ? '' : here; applyRate(); persist(); }
   if (action === 'clear-marks') { prefs.loopA = ''; prefs.loopB = ''; applyRate(); persist(); }
+  if (action === 'camera-on') { await openCamera(); return; }
+  if (action === 'camera-off') { await closeCamera(); return; }
+  if (action === 'record-start') { startTake(); return; }
+  if (action === 'record-stop') { await stopTake(); return; }
+  if (action === 'take-play') { reviewing = reviewing === target.dataset.file ? '' : target.dataset.file!; render(); return; }
+  if (action === 'take-delete') {
+    const take = takes.find(item => item.file === target.dataset.file);
+    if (!take || !confirm(`Delete ${take.label}? The recording is removed from this machine and cannot be recovered.`)) return;
+    if (reviewing === take.file) reviewing = '';
+    await takeRequest(take.file, { method: 'DELETE' }, 'The take could not be deleted.');
+    return;
+  }
   if (action === 'play') { if (!result) { if (!busy()) void renderScene(true); return; } if (waitingFor) releaseWait(); else if (loadedMode !== prefs.mode) loadAudio(audio.currentTime, true); else if (audio.paused) await audio.play().catch(error => flash(`Playback could not start: ${error.message}`, true)); else audio.pause(); }
   if (action === 'mode-full' || action === 'mode-practice') { const position = audio.currentTime; const resume = !audio.paused; prefs.mode = action === 'mode-full' ? 'full' : 'practice'; persist(); if (result && loadedMode !== prefs.mode) loadAudio(position, resume); }
   if (action === 'cancel') { invalidate(); notice = 'Render canceled. You can make changes and try again.'; }
@@ -748,6 +919,12 @@ app.addEventListener('change', async event => {
   if (target.id === 'directions') { prefs.directions = target.checked; castDefaults(); invalidate(); }
   if (target.id === 'hide-lines') { prefs.hide = target.checked; revealed.clear(); persist(); }
   if (target.id === 'listen-only') { prefs.listen = target.checked; revealed.clear(); persist(); }
+  if (target.dataset.file && target.classList.contains('take-name')) {
+    const label = target.value.trim().slice(0, 100);
+    if (!label) { render(); return; }
+    await takeRequest(target.dataset.file, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }, 'The take could not be renamed.');
+    return;
+  }
   if (target.id === 'first-letters') { prefs.hint = target.checked; persist(); }
   if (target.id === 'wait-for-me') { prefs.wait = target.checked; if (!target.checked && waitingFor) waitingFor = ''; persist(); }
   if (target.id === 'playback-rate') { prefs.rate = Number(target.value); applyRate(); persist(); }
@@ -813,6 +990,7 @@ document.addEventListener('keydown', event => {
   const target = event.target as HTMLElement | null;
   // Typing, a menu, a link or a button keeps its own keys. A dialog owns the keyboard while it is open.
   if (target?.closest('input, textarea, select, button, a, [contenteditable="true"]') || document.querySelector('dialog[open]')) return;
+  if (recorder?.recording) return;
   if (event.key === ' ') {
     event.preventDefault();
     if (waitingFor) releaseWait();
@@ -826,6 +1004,10 @@ document.addEventListener('keydown', event => {
   if (to === null) return;
   event.preventDefault(); waitingFor = ''; audio.currentTime = to; render();
 });
+// A take that runs to the end of the scene stops itself, so nothing records an empty room.
+audio.addEventListener('ended', () => { if (recorder?.recording) void stopTake(); });
+// Closing the tab or reloading gives the camera back without waiting for the page to die.
+addEventListener('pagehide', () => { recorder?.release(); recorder = null; });
 audio.addEventListener('seeked', () => syncActiveLine(true));
 audio.addEventListener('play', () => { stopVoicePreview(); syncActiveLine(true); });
 function practiceHint(): string {

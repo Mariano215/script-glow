@@ -80,8 +80,11 @@ export function createApp({ cacheDir = path.join(ROOT, '.cache'), projectsDir = 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     const binaryRestore = req.method === 'POST' && req.path === '/api/projects/restore';
+    // A take is posted as its own recording, so it is the second body that is not JSON.
+    const takeUpload = req.method === 'POST' && /^\/api\/projects\/[^/]+\/takes$/.test(req.path);
     if (binaryRestore && !req.is('application/octet-stream')) return res.status(415).json({ error: 'Use application/octet-stream for project backups.' });
-    if (['POST', 'PUT', 'PATCH'].includes(req.method) && !binaryRestore && !req.is('application/json')) return res.status(415).json({ error: 'Use application/json.' });
+    if (takeUpload && !req.is('video/webm') && !req.is('video/mp4')) return res.status(415).json({ error: 'A take must be recorded as video/webm or video/mp4.' });
+    if (['POST', 'PUT', 'PATCH'].includes(req.method) && !binaryRestore && !takeUpload && !req.is('application/json')) return res.status(415).json({ error: 'Use application/json.' });
     next();
   });
   app.use(express.json({ limit: '15mb' }));
@@ -109,6 +112,23 @@ export function createApp({ cacheDir = path.join(ROOT, '.cache'), projectsDir = 
     const filename = await projects.audioPath(req.params.id, req.params.filename); res.type('audio/wav');
     res.sendFile(filename, error => { if (error) next(error); });
   });
+  // Takes are the actor's own recording of themselves. They stay on this machine, are never sent
+  // anywhere, and are left out of project backups so a routine export stays small and shareable.
+  app.get('/api/projects/:id/takes', async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ takes: await projects.takes(req.params.id) }); });
+  app.post('/api/projects/:id/takes', async (req, res) => {
+    const type = String(req.headers['content-type'] || '').split(';')[0].trim();
+    const entry = await projects.addTake(req.params.id, req, { type, sceneId: String(req.query.scene || ''), label: String(req.query.label || ''), ms: Number(req.query.ms) });
+    res.status(201).json(entry);
+  });
+  app.get('/api/projects/:id/takes/:file', async (req, res, next) => {
+    const { path: filename, entry } = await projects.takePath(req.params.id, req.params.file);
+    res.type(entry.file.endsWith('.mp4') ? 'video/mp4' : 'video/webm');
+    // The stored name is a generated id; the actor gets their own name on the saved file.
+    if (req.query.download !== undefined) res.attachment(`${entry.label.replace(/[^\w .-]+/g, ' ').trim() || 'take'}.${entry.file.split('.').pop()}`);
+    res.sendFile(filename, error => { if (error) next(error); });
+  });
+  app.patch('/api/projects/:id/takes/:file', async (req, res) => res.json(await projects.renameTake(req.params.id, req.params.file, req.body?.label)));
+  app.delete('/api/projects/:id/takes/:file', async (req, res) => res.json(await projects.deleteTake(req.params.id, req.params.file)));
   app.get('/api/projects/:id/backup', async (req, res) => projects.backup(req.params.id, res));
   app.get('/api/projects/:id/backup-info', async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await projects.backupInfo(req.params.id)); });
   async function getVoices() {

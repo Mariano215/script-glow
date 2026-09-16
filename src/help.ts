@@ -11,6 +11,8 @@ const sections: [string, string][] = [
     <li><strong>Hide my lines</strong> covers your dialogue. Click a covered line to reveal it.</li>
     <li><strong>Pause between lines</strong> and <strong>Read stage directions</strong> change the audio. Press <strong>Make audio</strong> again after you change them.</li>
     <li>The player steps cue by cue, loops, seeks, and plays at 0.75× to 1.5×. Speed does not need new audio, and it never shortens the pause left for your own line in practice mode.</li>
+    <li>The top menu holds every screen: Rehearsal, Cast, Self-tape, and Projects. Saved projects, new imports and backups live on the Projects screen. The sidebar keeps your workspace and its scenes.</li>
+    <li><strong>Self-tape</strong> records you against the cast audio you already made. The camera stays off until you turn it on, a take stops after five minutes, and takes are kept with the project on this machine. Wear headphones, or the cast comes back through your microphone. Takes are not included in a project backup.</li>
     <li>Space plays and pauses. Left and right arrows step one cue. With <strong>Wait for me</strong> on, practice mode stops on your line and Space carries on with the next one.</li>
     <li>Download the full-cast or practice WAV to rehearse away from the app.</li>
     <li><strong>Mark your script</strong> sets highlight colors for your role or another character. Colors never need new audio.</li>

@@ -156,6 +156,14 @@ Acceptance: permission denial, empty speech, partial/wrong lines, slow/offline S
 
 ## Phase 7 — self-tape recording
 
+Built on `feature/practice-controls`, verified by `node verification/self-tape.mjs`: all tasks below.
+The take is written in the best container the browser can actually produce, MP4 first. A stalled
+camera gives up after 15 seconds rather than leaving a button that never comes back.
+Navigation is now four top menu items: Rehearsal, Cast, Self-tape and Projects. Saved projects,
+imports and backups moved off the sidebar onto the Projects screen, so the sidebar holds the
+workspace and its scenes only.
+
+
 Record the actor performing a scene against the existing cast playback, then save the take as a local video file the actor can submit.
 
 Tasks:
@@ -163,7 +171,7 @@ Tasks:
 1. Add an explicit Record button on the rehearsal screen. Camera and microphone start only after the user presses it and grants permission. Reuse the Phase 6 permission, stop, and release rules, with camera added.
 2. Record with the browser `MediaRecorder` API to a single local file. Do not stream video to any server. Check the accepted container first: casting sites usually want `.mp4`, and `MediaRecorder` support for `video/mp4` varies by browser. Confirm `MediaRecorder.isTypeSupported('video/mp4')` before choosing WebM, because a take nobody can upload is a take nobody wants. Reuse the Phase 4 paused/playing/waiting playback states so the take starts, waits, and ends with the scene.
 3. Mix the cast audio into the take. Route the rendered WAV playback and the microphone into one `AudioContext` destination, and combine that track with the camera track.
-4. Store takes per project under a `takes/` folder with a plain name, for example `scene-3-take-2.webm`. List, play, rename, and delete takes. Deleting a take never touches renders or the project manifest.
+4. Store takes per project under a `takes/` folder. The name on disk is generated here, never sent by the browser; the readable name the actor gives a take is kept beside it and is what a saved copy is called. List, play, rename, and delete takes. Deleting a take never touches renders or the project manifest.
 5. Add a countdown before recording starts and a hard duration cap. Show a clear recording indicator whenever the camera is live.
 
 Files: new `src/selftape.ts`, `tests/selftape.test.ts`, `verification/self-tape.mjs`; `server/projects.js` for take storage and listing; `src/main.ts`, `src/style.css`; `docs/self-tape.md`.

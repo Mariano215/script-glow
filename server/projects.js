@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { mkdir, readFile, readdir, lstat, open, rename, copyFile, unlink, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,6 +10,12 @@ export const PROJECT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f
 const AUDIO_NAME = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}-(full|practice)\.wav$/;
 const MAX_META = 32 * 1024 * 1024;
 export const MAX_BACKUP = 4 * 1024 ** 3;
+// A take is the actor's own recording. The name on disk is generated here, never taken from the
+// browser, and the container must be one the page can actually produce.
+const TAKE_NAME = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(webm|mp4)$/;
+export const TAKE_TYPES = { 'video/webm': 'webm', 'video/mp4': 'mp4' };
+export const MAX_TAKE = 512 * 1024 * 1024;
+export const MAX_TAKES = 50;
 const MAGIC = Buffer.from('SGLOWB01');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const text = (value, max, empty = false) => typeof value === 'string' && value.length <= max && (empty || value.trim().length > 0);
@@ -288,5 +296,77 @@ export function createProjectStore(root, cacheDir, { maxRenders = 200, renderBud
       restoring = false;
     }
   }
-  return { create, get, list, update, attach, audioPath, backup, backupInfo, restore };
+  const takesDir = project => path.join(directory(project), 'takes');
+  const takeIndex = project => path.join(takesDir(project), 'index.json');
+  // A damaged or hand-edited index must not hide the takes that are still readable.
+  async function readTakes(project) {
+    try {
+      const saved = JSON.parse(await readFile(takeIndex(project), 'utf8'));
+      if (!Array.isArray(saved)) return [];
+      return saved.filter(entry => object(entry) && typeof entry.file === 'string' && TAKE_NAME.test(entry.file) && text(entry.label, 100, true));
+    } catch { return []; }
+  }
+  async function takes(project) {
+    await read(project);
+    const listed = [];
+    for (const entry of await readTakes(project)) {
+      // A take deleted outside the app stops being offered instead of failing the whole list.
+      try { const info = await regular(path.join(takesDir(project), entry.file)); listed.push({ ...entry, bytes: info.size }); } catch { /* skip */ }
+    }
+    return listed;
+  }
+  async function addTake(project, source, { type, sceneId = '', label = '', ms = 0 } = {}) {
+    const extension = TAKE_TYPES[type];
+    if (!extension) throw fail('A take must be recorded as video/webm or video/mp4.', 415);
+    if (!text(label, 100, true) || !text(sceneId, 100, true)) throw fail('Invalid take details.', 400);
+    return locked(id(project), async () => {
+      await read(project);
+      const existing = await readTakes(project);
+      if (existing.length >= MAX_TAKES) throw fail(`This project already holds ${MAX_TAKES} takes. Delete one before recording another.`, 409);
+      await mkdir(takesDir(project), { recursive: true });
+      const file = `${randomUUID()}.${extension}`;
+      const temporary = path.join(takesDir(project), `${randomUUID()}.tmp`);
+      let bytes = 0;
+      try {
+        await pipeline(source, new Transform({ transform(chunk, encoding, done) {
+          bytes += chunk.length;
+          done(bytes > MAX_TAKE ? fail('Take exceeds the 512 MiB limit. Nothing was saved.', 413) : null, chunk);
+        } }), createWriteStream(temporary));
+        if (!bytes) throw fail('The take was empty and has not been saved.', 400);
+        await rename(temporary, path.join(takesDir(project), file));
+      } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
+      const entry = { file, label: label || `Take ${existing.length + 1}`, sceneId, ms: Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0, created: new Date().toISOString(), bytes };
+      await atomicJSON(takeIndex(project), [...existing, entry]);
+      return entry;
+    });
+  }
+  async function takePath(project, file) {
+    if (!TAKE_NAME.test(file)) throw fail('Take not found.', 404);
+    const entry = (await readTakes(project)).find(item => item.file === file);
+    if (!entry) throw fail('Take not found.', 404);
+    const target = path.join(takesDir(project), file);
+    try { await regular(target); } catch { throw fail('Take file is missing.', 404); }
+    return { path: target, entry };
+  }
+  async function renameTake(project, file, label) {
+    if (!text(label, 100)) throw fail('A take needs a name of up to 100 characters.', 400);
+    return locked(id(project), async () => {
+      const entries = await readTakes(project);
+      if (!TAKE_NAME.test(file) || !entries.some(item => item.file === file)) throw fail('Take not found.', 404);
+      const updated = entries.map(item => item.file === file ? { ...item, label } : item);
+      await atomicJSON(takeIndex(project), updated);
+      return updated.find(item => item.file === file);
+    });
+  }
+  // Removing a take touches the take index and that one file. Renders and the manifest are not read.
+  async function deleteTake(project, file) {
+    return locked(id(project), async () => {
+      const entries = await readTakes(project);
+      if (!TAKE_NAME.test(file) || !entries.some(item => item.file === file)) throw fail('Take not found.', 404);
+      await atomicJSON(takeIndex(project), entries.filter(item => item.file !== file));
+      await unlink(path.join(takesDir(project), file)).catch(() => {});
+      return { removed: file };
+    });
+  }
+  return { create, get, list, update, attach, audioPath, backup, backupInfo, restore, takes, addTake, takePath, renameTake, deleteTake };
 }

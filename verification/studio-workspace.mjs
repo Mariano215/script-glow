@@ -28,15 +28,15 @@ try {
   const created = await fetch(`${base}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ preferences }) });
   assert.equal(created.status, 201);
   const project = await created.json();
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }));
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const page = await context.newPage(); const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const saved = () => page.waitForFunction(() => document.querySelector('#project-save-status')?.textContent === 'Saved locally');
+  const saved = () => page.waitForFunction(() => document.querySelector('#project-save-status')?.textContent === 'Saved locally', null, { polling: 250 });
   const color = (selector, value) => page.locator(selector).evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event('change', { bubbles: true })); }, value);
   const audioState = () => page.locator('#scene-audio').evaluate(audio => ({ src: audio.currentSrc, time: audio.currentTime, paused: audio.paused }));
   await page.goto(base); await saved();
-  await page.waitForFunction(() => document.querySelector('[data-cast]')?.options.length > 1);
+  await page.waitForFunction(() => document.querySelector('[data-cast]')?.options.length > 1, null, { polling: 250 });
   assert.equal(await page.locator('.workspace-grid').isVisible(), true);
   assert.equal(await page.locator('.cast-screen').isVisible(), false);
   assert.equal(await page.locator('.settings-panel .cast-row').count(), 0);
@@ -67,9 +67,9 @@ try {
   const originalAudio = await page.locator('a[download][href$="-full.wav"]').getAttribute('href');
   const renderedCalls = calls;
   await page.locator('[data-action="play"]').click();
-  await page.waitForFunction(() => !document.querySelector('#scene-audio').paused);
+  await page.waitForFunction(() => !document.querySelector('#scene-audio').paused, null, { polling: 250 });
   await page.locator('#scene-audio').evaluate(audio => { audio.currentTime = 10.2; audio.dispatchEvent(new Event('timeupdate')); });
-  await page.waitForFunction(() => document.querySelector('.character-highlight.active'));
+  await page.waitForFunction(() => document.querySelector('.character-highlight.active'), null, { polling: 250 });
   const backgrounds = await page.locator('.script-page').evaluate(paper => ({ active: getComputedStyle(paper.querySelector('.character-highlight.active > p')).backgroundColor, other: getComputedStyle(paper.querySelector('.character-highlight:not(.active) > p')).backgroundColor }));
   assert.notEqual(backgrounds.active, backgrounds.other, 'Spoken highlight differs from persistent marks');
   await page.locator('[data-screen="cast"]').click();
@@ -100,7 +100,7 @@ try {
   assert.equal(calls, renderedCalls);
   await page.route('**/api/connections', route => route.fulfill({ status: 503, json: { error: 'Profile unavailable' } }));
   await page.reload(); await saved();
-  await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('profile unavailable'));
+  await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('profile unavailable'), null, { polling: 250 });
   assert.equal(await page.locator('[data-cast="DAVID"]').inputValue(), 'ActorVoice', 'Failed profile fetch never silently recasts');
   assert.equal(await page.locator('a[download][href$="-full.wav"]').getAttribute('href'), originalAudio);
   await page.unroute('**/api/connections');
@@ -136,7 +136,7 @@ try {
   const chooserEvent = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'New project', exact: true }).click();
   await (await chooserEvent).setFiles({ name: 'New project discovery.txt', mimeType: 'text/plain', buffer: Buffer.from('SCENE 1\nDAVID: A new script in its own project.\nELIZABETH: The first one is still saved.') });
-  await page.waitForFunction(id => document.querySelector('#project-select')?.value !== id && document.querySelector('#project-save-status')?.textContent === 'Saved locally', project.id);
+  await page.waitForFunction(id => document.querySelector('#project-select')?.value !== id && document.querySelector('#project-save-status')?.textContent === 'Saved locally', project.id, { polling: 250 });
   const addedId = await page.locator('#project-select').inputValue();
   assert.notEqual(addedId, project.id);
   assert.match((await (await fetch(`${base}/api/projects/${addedId}`)).json()).preferences.source, /A new script in its own project/);
@@ -154,7 +154,7 @@ try {
     await route.fulfill({ json: profile });
   });
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('[data-cast="DAVID"]')?.value === 'Stock-Granite'); await saved();
+  await page.waitForFunction(() => document.querySelector('[data-cast="DAVID"]')?.value === 'Stock-Granite', null, { polling: 250 }); await saved();
   assert.equal(await page.locator('a[download][href$="-full.wav"]').count(), 0, 'Changed automatic voice never retains mismatched audio');
   assert.equal(calls, renderedCalls);
   assert.deepEqual(errors, []);
