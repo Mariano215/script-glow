@@ -663,7 +663,7 @@ function takeMarkup(): string {
       <p class="tape-note">${result ? `Recording plays <strong>${esc(scene)}</strong> from the top and captures you against it.` : `<strong>${esc(scene)}</strong> has no audio yet. You can record, but there is no scene partner until you make the audio on the Rehearsal screen.`} Wear headphones, or the cast comes through your microphone twice. Takes stop on their own after ${TAKE_LIMIT_MS / 60000} minutes.${recorder && takeNeedsConverting(recorder.type) ? ' This browser records WebM; some casting sites want MP4, so convert before you send it.' : ''}</p>
     </div>
     <aside class="tape-script" aria-label="Script while recording"><h2>Your lines</h2>
-      <div class="script-paper-scroll tape-lines">${sceneLinesMarkup()}</div>
+      <div class="script-paper-scroll tape-lines">${screen === 'selftape' ? sceneLinesMarkup() : ''}</div>
       <p class="library-note">Practice mode is used for a take, so the cast reads and your lines stay silent. Hide my lines, Listen only and First letters all apply here too.</p>
     </aside>
     <aside class="tape-takes"><h2>Takes <span>${takes.length}</span></h2>
@@ -701,6 +701,8 @@ window.addEventListener('hashchange', () => {
   screen = screenFromHash();
   // Navigating away from the self-tape screen gives the camera back.
   if (leaving === 'selftape' && screen !== 'selftape') void (recorder?.recording ? stopTake().then(closeCamera) : closeCamera());
+  // Only the screen on show carries a copy of the script, so a second one never doubles the page.
+  if (leaving !== screen && (leaving === 'selftape' || screen === 'selftape')) render();
   stopVoicePreview(); applyScreen(true);
   if (screen === 'rehearsal' && !audio.paused) requestAnimationFrame(() => syncActiveLine(true));
 });
