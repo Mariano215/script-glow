@@ -7,7 +7,7 @@ import './casting.css';
 import './projects.css';
 import './studio.css';
 import { highlightDefaults, readHighlights, highlightedCharacter, lineHidden, safeColor, type HighlightPreferences } from './highlights';
-import { parseScript, sceneIncludes, SAMPLE, type Scene } from './parser';
+import { parseScript, sceneIncludes, spokenLines, SAMPLE, type Scene } from './parser';
 import { cueAt, cueRate, firstLetters, loopRange, shouldWait, stepCue, type Cue } from './playback';
 import { openRecorder, takeClock, takeContainer, takeLabel, takeNeedsConverting, type Take, type TakeRecorder } from './selftape';
 import { inferCharacters, assignCast, resolvedGender, voiceGenders, voiceOwners, validGuesses, withNameGuesses, type NameGuesses, type GenderChoice } from './casting';
@@ -44,6 +44,7 @@ let takeError = false;
 let reviewing = '';
 let takeBusy = false;
 let clockTimer: ReturnType<typeof setInterval> | undefined;
+let modeBeforeTake: 'full' | 'practice' | null = null;
 let ttsOnline = false;
 let connectionChecked = false;
 let notice = '';
@@ -309,6 +310,8 @@ function scene(): Scene | undefined {
   return parsed.scenes.find(item => item.id === prefs.sceneId) || parsed.scenes[0];
 }
 function renderInputs(current: Scene) {
+  // What the engine is asked to say, not what the page shows: parentheticals are notes.
+  current = { ...current, lines: spokenLines(current.lines) };
   return { scene: current, ...(current.id === 'full-script' ? { scope: 'script' } : {}), voices: Object.fromEntries(Object.entries(prefs.cast).sort(([a], [b]) => a.localeCompare(b))), myCharacter: prefs.role, gapSeconds: prefs.gap, includeDirections: prefs.directions };
 }
 function busy() { return job?.status === 'queued' || job?.status === 'running'; }
@@ -589,7 +592,13 @@ function startTake() {
     countdown -= 1;
     if (countdown > 0) { render(); step(); return; }
     render();
-    if (result) { audio.currentTime = 0; void audio.play().catch(() => { /* a silent partner still records */ }); }
+    if (result) {
+      // A self-tape needs the cast read and the actor's own lines silent, whatever the
+      // rehearsal screen was last set to. The chosen mode is put back when the take ends.
+      if (prefs.mode !== 'practice') { modeBeforeTake = prefs.mode; prefs.mode = 'practice'; persist(); loadAudio(0, false); }
+      audio.currentTime = 0;
+      void audio.play().catch(() => { /* a silent partner still records */ });
+    }
     recorder.start(TAKE_LIMIT_MS, () => { takeNotice = `Recording reached the ${TAKE_LIMIT_MS / 60000} minute limit and was kept.`; takeError = false; void stopTake(); });
     render(); tickClock();
   }, 1000);
@@ -599,6 +608,7 @@ async function stopTake() {
   if (!recorder?.recording) return;
   clearInterval(clockTimer);
   audio.pause();
+  if (modeBeforeTake) { prefs.mode = modeBeforeTake; modeBeforeTake = null; persist(); if (result && loadedMode !== prefs.mode) loadAudio(audio.currentTime, false); }
   const active = recorder;
   takeBusy = true; render();
   try {
@@ -622,6 +632,10 @@ async function takeRequest(file: string, init: RequestInit, failure: string) {
     await loadTakes(); takeNotice = ''; takeError = false;
   } catch (error) { takeNotice = error instanceof Error ? error.message : failure; takeError = true; }
   finally { takeBusy = false; render(); }
+}
+function sceneLinesMarkup(): string {
+  const current = scene();
+  return current?.lines.map(line => line.kind === 'direction' ? `<p class="direction ${line.id === activeLine ? 'active' : ''} ${prefs.listen ? 'listening' : ''}" data-line="${esc(line.id)}">${esc(line.text)}</p>` : `<article class="dialogue ${prefs.listen && !revealed.has(line.id) ? 'listening' : ''} ${line.character === prefs.role ? 'my-line' : ''} ${line.character === highlightedCharacter(prefs, prefs.role) ? 'character-highlight' : ''} ${line.id === activeLine ? 'active' : ''}" data-line="${esc(line.id)}"><div class="character-label">${esc(line.character)} ${line.character === prefs.role ? '<span>YOU</span>' : ''}</div>${lineHidden(prefs, line.character === prefs.role, revealed.has(line.id)) ? `<button class="hidden-line" data-action="reveal" data-id="${esc(line.id)}" aria-label="Reveal ${line.character === prefs.role ? 'your line' : 'this line'}">${prefs.hint ? `<span class="hint-text">${esc(firstLetters(line.text))}</span>` : '<span class="hidden-stroke"></span><span class="hidden-stroke short"></span>'}<small>Click to reveal ${line.character === prefs.role ? 'your line' : 'this line'}</small></button>` : `<p>${esc(line.text)}</p>`}</article>`).join('') || '<p class="empty-copy">Import a script or open the editor to begin.</p>';
 }
 function takeMarkup(): string {
   const scene = sceneTitle();
@@ -648,6 +662,10 @@ function takeMarkup(): string {
       ${takeNotice ? `<p class="notice ${takeError ? 'error' : ''}" role="status">${esc(takeNotice)}</p>` : ''}
       <p class="tape-note">${result ? `Recording plays <strong>${esc(scene)}</strong> from the top and captures you against it.` : `<strong>${esc(scene)}</strong> has no audio yet. You can record, but there is no scene partner until you make the audio on the Rehearsal screen.`} Wear headphones, or the cast comes through your microphone twice. Takes stop on their own after ${TAKE_LIMIT_MS / 60000} minutes.${recorder && takeNeedsConverting(recorder.type) ? ' This browser records WebM; some casting sites want MP4, so convert before you send it.' : ''}</p>
     </div>
+    <aside class="tape-script" aria-label="Script while recording"><h2>Your lines</h2>
+      <div class="script-paper-scroll tape-lines">${sceneLinesMarkup()}</div>
+      <p class="library-note">Practice mode is used for a take, so the cast reads and your lines stay silent. Hide my lines, Listen only and First letters all apply here too.</p>
+    </aside>
     <aside class="tape-takes"><h2>Takes <span>${takes.length}</span></h2>
       ${rows ? `<ul>${rows}</ul>` : '<p class="tape-empty">No takes yet. They are kept with this project, on this machine only, and are left out of project backups.</p>'}
       ${reviewing ? `<video class="tape-review" controls autoplay src="/api/projects/${esc(projectId)}/takes/${esc(reviewing)}"></video>` : ''}
@@ -725,7 +743,7 @@ function render() {
       <div class="workspace-grid">
         <section class="script-panel" aria-label="Script scene"><div class="script-toolbar"><div><span class="live-dot"></span> ${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')} <span class="muted">/ ${String(parsed.scenes.length).padStart(2, '0')}</span><span class="toolbar-divider"></span><span>THE SCRIPT</span></div><div class="reveal-controls"><label class="hide-control">${icon('eye', 16)} Hide <span class="wide-only">my lines</span> <input type="checkbox" id="hide-lines" ${prefs.hide ? 'checked' : ''} ${prefs.listen ? 'disabled' : ''}><span class="switch"></span></label><label class="hide-control" title="Hide the whole scene and rehearse by ear">Listen <span class="wide-only">only</span> <input type="checkbox" id="listen-only" ${prefs.listen ? 'checked' : ''}><span class="switch"></span></label></div></div>
           <div class="script-page" id="script-page"><div class="script-meta"><span>${esc(prefs.name.toUpperCase())}</span><span>${String(parsed.scenes.indexOf(current!) + 1).padStart(2, '0')}</span></div><h2>${esc(current?.title || 'Your next scene starts here')}</h2><div class="scene-rule"></div>
-            ${current?.lines.map(line => line.kind === 'direction' ? `<p class="direction ${line.id === activeLine ? 'active' : ''} ${prefs.listen ? 'listening' : ''}" data-line="${esc(line.id)}">${esc(line.text)}</p>` : `<article class="dialogue ${prefs.listen && !revealed.has(line.id) ? 'listening' : ''} ${line.character === prefs.role ? 'my-line' : ''} ${line.character === highlightedCharacter(prefs, prefs.role) ? 'character-highlight' : ''} ${line.id === activeLine ? 'active' : ''}" data-line="${esc(line.id)}"><div class="character-label">${esc(line.character)} ${line.character === prefs.role ? '<span>YOU</span>' : ''}</div>${lineHidden(prefs, line.character === prefs.role, revealed.has(line.id)) ? `<button class="hidden-line" data-action="reveal" data-id="${esc(line.id)}" aria-label="Reveal ${line.character === prefs.role ? 'your line' : 'this line'}">${prefs.hint ? `<span class="hint-text">${esc(firstLetters(line.text))}</span>` : '<span class="hidden-stroke"></span><span class="hidden-stroke short"></span>'}<small>Click to reveal ${line.character === prefs.role ? 'your line' : 'this line'}</small></button>` : `<p>${esc(line.text)}</p>`}</article>`).join('') || '<p class="empty-copy">Import a script or open the editor to begin.</p>'}
+            ${sceneLinesMarkup()}
             <div class="end-scene"><span></span> END OF SCENE <span></span></div>
           </div><div class="script-footer"><span><span class="role-dot"></span> Your lines in sage</span><span>${dialogue.length} lines <span class="muted">·</span> ${mine} yours</span></div>
         </section>
@@ -958,7 +976,7 @@ audio.addEventListener('timeupdate', () => {
   if (cue && cue.lineId !== resumedLine) resumedLine = '';
   const range = markedRange();
   if (range && position >= range.end) { audio.currentTime = range.start; return; }
-  if (!audio.paused && shouldWait(prefs, cue, resumedLine)) { waitingFor = cue!.lineId; audio.pause(); render(); return; }
+  if (!audio.paused && !recorder?.recording && shouldWait(prefs, cue, resumedLine)) { waitingFor = cue!.lineId; audio.pause(); render(); return; }
   if ((cue?.lineId || '') !== activeLine) syncActiveLine(true);
   updatePlaybackStatus();
 });
@@ -974,7 +992,7 @@ function syncActiveLine(follow: boolean) {
     else element.removeAttribute('aria-current');
   });
   if (!follow || !prefs.follow || !activeElement) return;
-  const scroll = document.querySelector<HTMLElement>('.script-paper-scroll');
+  const scroll = document.querySelector<HTMLElement>('.selftape-screen:not([hidden]) .script-paper-scroll') ?? document.querySelector<HTMLElement>('.script-paper-scroll');
   if (!scroll) return;
   const frame = scroll.getBoundingClientRect();
   const block = activeElement.getBoundingClientRect();
