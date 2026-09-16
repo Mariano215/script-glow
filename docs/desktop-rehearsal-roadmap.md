@@ -111,14 +111,14 @@ Acceptance: a Windows machine without Node/Rust can install, launch offline, imp
 
 ## Phase 4 — manual practice controls
 
-Built so far on `feature/practice-controls`: listen only, the actor's scene marks, and the playback-speed rule below. Cue navigation, wait-for-me, A/B looping, and first-letter hints are not built yet.
+Built on `feature/practice-controls`, verified by `node verification/practice-controls.mjs`: all tasks below. The Reveal control is two independent choices rather than one three-level control, because first letters turned out to be a second question. Which lines are covered is Hide my lines or Listen only; what a covered line shows is blank strokes or first letters. They compose, so listen only with first letters gives prompts for the whole scene.
 
 Tasks:
 
 1. Extract deterministic playback control with explicit paused, playing, and waiting states.
-2. Add previous/next cue, optional wait-for-me at the user's turn, and Space/manual resume. Do not capture shortcuts while typing or using a dialog.
-3. Add one Reveal control with three levels: full text, first letter only, and hidden (listen only). Hidden means the user hears the scene and sees no dialogue at all. Hide the text visually, but keep the elements in the page, so scroll position, soft follow, and the current-line highlight keep working and the layout does not jump. A per-line Show button reveals one line without leaving the level.
-4. Add selected-exchange A/B looping. Keep full screenplay geometry and separate personal/spoken highlights.
+2. Add previous/next cue, optional wait-for-me at the user's turn, and Space/manual resume. Do not capture shortcuts while typing, on a focused control, or while a dialog is open. Previous restarts the cue already under way and only steps back when it has barely begun, so a repeated press works like any player.
+3. Add the Reveal controls: Hide my lines, Listen only, and First letters for whatever is covered. Listen only means the user hears the scene and sees no dialogue at all. Hide the text visually, but keep the elements in the page, so scroll position, soft follow, and the current-line highlight keep working and the layout does not jump. A per-line Show button reveals one line without leaving the level.
+4. Add selected-exchange A/B looping. A and B name lines, not seconds, so a re-render at a different length keeps the range. The marked span replaces the whole-file loop while it is set. Keep full screenplay geometry and separate personal/spoken highlights.
 5. Store practice preferences per project, including the Reveal level, without modifying audio render identity. Reset transient state on project/scene changes and recover from audio errors.
 6. Keep the actor's own pause at 1x. In practice mode their line is a baked silence, so playing the file faster would shorten the space they speak into. Every other cue follows the chosen speed. In full cast the app reads their line aloud, so there it follows the speed like any other line.
 7. Mark every scene in the sidebar where the actor appears, including a scene where a stage direction names them but they never speak. Being named inside another character's dialogue is not an appearance. Give the mark text as well as colour.

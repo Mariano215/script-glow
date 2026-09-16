@@ -21,14 +21,15 @@ function map(value, valid) {
 export function validatePreferences(value) {
   if (!object(value) || !text(value.source, 500000, true) || !text(value.name, 300) || !text(value.role, 100, true) || !text(value.sceneId, 100, true)) throw fail('Invalid project script or name.');
   if (!number(value.gap, 0, 5) || ![0.75, 1, 1.25, 1.5].includes(value.rate) || !['full', 'practice'].includes(value.mode) || ['directions', 'hide', 'follow', 'loop'].some(key => typeof value[key] !== 'boolean')) throw fail('Invalid project rehearsal settings.');
-  if (value.listen !== undefined && typeof value.listen !== 'boolean') throw fail('Invalid project rehearsal settings.');
+  for (const key of ['listen', 'hint', 'wait']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw fail('Invalid project rehearsal settings.');
+  for (const key of ['loopA', 'loopB']) if (value[key] !== undefined && !text(value[key], 100, true)) throw fail('Invalid project rehearsal settings.');
   if (value.highlightCharacter !== undefined && !text(value.highlightCharacter, 100, true)) throw fail('Invalid highlighted character.');
   for (const key of ['characterColor', 'spokenColor']) if (value[key] !== undefined && (typeof value[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(value[key]))) throw fail('Invalid highlight color.');
   return { source: value.source, name: value.name, role: value.role,
     highlightCharacter: value.highlightCharacter ?? '@role', characterColor: (value.characterColor ?? '#60a5fa').toLowerCase(), spokenColor: (value.spokenColor ?? '#f2b544').toLowerCase(),
     cast: map(value.cast, item => text(item, 100, true)), guesses: map(value.guesses ?? {}, item => ['male', 'female', 'unknown'].includes(item)),
     genders: map(value.genders ?? {}, item => ['auto', 'male', 'female', 'unknown'].includes(item)), manualVoices: map(value.manualVoices ?? {}, item => typeof item === 'boolean'),
-    sceneId: value.sceneId, gap: value.gap, directions: value.directions, hide: value.hide, listen: value.listen ?? false, follow: value.follow, loop: value.loop, rate: value.rate, mode: value.mode };
+    sceneId: value.sceneId, gap: value.gap, directions: value.directions, hide: value.hide, listen: value.listen ?? false, hint: value.hint ?? false, wait: value.wait ?? false, loopA: value.loopA ?? '', loopB: value.loopB ?? '', follow: value.follow, loop: value.loop, rate: value.rate, mode: value.mode };
 }
 function keyInput(key) {
   if (!text(key, 1200000)) throw fail('Invalid render compatibility key.');

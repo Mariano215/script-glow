@@ -43,6 +43,14 @@ try {
     }
   };
   const saved = () => until('the project to save', () => document.querySelector('#project-save-status')?.textContent === 'Saved locally');
+  // Toggle in the page: the studio replaces panels on a poll, so a node held by a locator can
+  // be gone before the click lands.
+  const toggle = (id, on) => page.evaluate(([selector, wanted]) => {
+    const box = document.querySelector(selector);
+    if (!box) throw new Error(`No control ${selector} on the page`);
+    if (box.checked !== wanted) box.click();
+    return box.checked;
+  }, [id, on]);
   const shown = () => page.locator('.dialogue > p').allInnerTexts();
   const visible = selector => page.locator(selector).first().evaluate(node => getComputedStyle(node).visibility);
 
@@ -51,24 +59,33 @@ try {
   assert.equal(total, 3);
   assert.equal((await shown()).length, 3, 'Dialogue is readable before listen only');
 
-  await page.locator('#listen-only').check({ force: true }); await saved();
+  await toggle('#listen-only', true); await saved();
   assert.deepEqual(await shown(), [], 'Listen only leaves no dialogue text on the page');
   assert.equal(await page.locator('.hidden-line').count(), total, 'Every character is covered, not only the actor');
   assert.equal(await visible('.character-label'), 'hidden', 'Character names cannot be read ahead');
   assert.equal(await visible('.direction'), 'hidden', 'Stage directions are hidden too');
   assert.equal(await page.locator('.direction').evaluate(node => node.getBoundingClientRect().height > 0), true, 'Hidden text keeps its space so the page does not jump');
-  assert.equal(await page.locator('#hide-lines').isDisabled(), true, 'Hide my lines is included in listen only');
+  assert.equal(await page.evaluate(() => document.querySelector('#hide-lines').disabled), true, 'Hide my lines is included in listen only');
 
   await page.evaluate(() => document.querySelector('.hidden-line').click());
   assert.deepEqual(await shown(), ['I waited up for you tonight.'], 'One line reveals without leaving listen only');
   assert.equal(await page.locator('.dialogue:not(.listening) .character-label').first().evaluate(node => getComputedStyle(node).visibility), 'visible');
 
   await page.reload(); await saved();
-  assert.equal(await page.locator('#listen-only').isChecked(), true, 'Listen only survives a reload');
+  assert.equal(await page.evaluate(() => document.querySelector('#listen-only').checked), true, 'Listen only survives a reload');
   assert.deepEqual(await shown(), [], 'A reload re-hides a revealed line');
 
-  await page.locator('#listen-only').uncheck({ force: true }); await saved();
+  await toggle('#listen-only', false); await saved();
   assert.equal((await shown()).length, 3, 'Turning listen only off restores the script');
+
+  // First letters prompt a hidden line without giving it away.
+  await toggle('#hide-lines', true); await saved();
+  await toggle('#first-letters', true); await saved();
+  assert.equal(await page.locator('.my-line .hint-text').first().innerText(), 'I w u f y t.', 'The prompt keeps the shape of the line and none of its words');
+  assert.equal(await page.locator('.my-line .hidden-stroke').count(), 0, 'The blank strokes give way to the prompt');
+  assert.deepEqual(await shown(), ['You did not have to wait for me.'], 'Only the actor\'s own lines are prompted');
+  await toggle('#first-letters', false);
+  await toggle('#hide-lines', false); await saved();
 
   // Scene tabs mark every scene the actor is in, including a silent appearance.
   const marked = await page.locator('.scenes .scene-tab[data-action="scene"]').evaluateAll(tabs => tabs.map(tab => tab.classList.contains('has-role')));
@@ -88,6 +105,9 @@ try {
     return true;
   }, 30000);
   await until('the render to publish audio', () => !!document.querySelector('a[download][href$="-full.wav"]'));
+  // Rendering can leave the studio on the Cast screen; the practice controls live on Rehearsal.
+  await page.evaluate(() => { location.hash = '#rehearsal'; });
+  await until('the rehearsal screen', () => { const panel = document.querySelector('.settings-panel'); return !!panel && panel.offsetParent !== null; }, 20000);
   await page.evaluate(() => document.querySelector('[data-action="mode-practice"]').click());
   await page.locator('#playback-rate').selectOption('1.5');
   const duration = await page.locator('#scene-audio').evaluate(node => node.duration || 0);
@@ -107,8 +127,55 @@ try {
   assert.equal(fullRate, 1.5, 'Full cast reads the actor aloud, so their line speeds up too');
   await page.locator('#scene-audio').evaluate(node => node.pause());
 
+  // Wait for me stops on the actor's silent turn and Space carries on with the next cue.
+  await page.evaluate(() => document.querySelector('[data-action="mode-practice"]').click());
+  await toggle('#wait-for-me', true); await saved();
+  await page.evaluate(() => document.querySelector('[data-action="play"]').click());
+  await until('playback to start', () => !document.querySelector('#scene-audio').paused);
+  let waitedAt = null;
+  for (let at = 0.05; at < duration && waitedAt === null; at += 0.2) {
+    const state = await page.evaluate(time => {
+      const node = document.querySelector('#scene-audio');
+      node.currentTime = time; node.dispatchEvent(new Event('timeupdate'));
+      return { paused: node.paused, at: node.currentTime, status: document.querySelector('#player-status')?.textContent };
+    }, at);
+    if (state.paused) { waitedAt = state.at; assert.match(state.status, /Your turn/, 'The player says whose turn it is'); }
+  }
+  assert.notEqual(waitedAt, null, 'Playback stopped on the actor\'s line');
+  assert.match(await page.locator('.practice-hint').innerText(), /Press Space/, 'The card says how to carry on');
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Space');
+  await until('playback to resume past the actor\'s line', () => !document.querySelector('#scene-audio').paused);
+  assert.ok(await page.evaluate(time => document.querySelector('#scene-audio').currentTime > time, waitedAt), 'Resuming skips the silence instead of replaying it');
+  await page.evaluate(() => document.querySelector('#scene-audio').pause());
+  await toggle('#wait-for-me', false); await saved();
+
+  // Arrow keys step whole cues.
+  const stepped = await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = 0; return node.currentTime; });
+  assert.equal(stepped, 0);
+  await page.keyboard.press('ArrowRight');
+  const forward = await page.evaluate(() => document.querySelector('#scene-audio').currentTime);
+  assert.ok(forward > 0, 'Right steps on to the next cue');
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(await page.evaluate(time => document.querySelector('#scene-audio').currentTime < time, forward), 'Left steps back');
+
+  // A and B mark an exchange, and the loop button repeats just that span.
+  await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = 0.05; node.dispatchEvent(new Event('timeupdate')); });
+  await page.evaluate(() => document.querySelector('[data-action="mark-a"]').click()); await saved();
+  const markA = await page.evaluate(() => document.querySelector('#scene-audio').currentTime);
+  await page.evaluate(time => { const node = document.querySelector('#scene-audio'); node.currentTime = time; node.dispatchEvent(new Event('timeupdate')); }, duration / 2);
+  await page.evaluate(() => document.querySelector('[data-action="mark-b"]').click()); await saved();
+  assert.match(await page.locator('.practice-hint').innerText(), /loop button/, 'Marking alone does not start repeating');
+  await page.evaluate(() => document.querySelector('[data-action="loop"]').click()); await saved();
+  assert.equal(await page.evaluate(() => document.querySelector('#scene-audio').loop), false, 'The whole-file loop gives way to the marked span');
+  const wrapped = await page.evaluate(() => { const node = document.querySelector('#scene-audio'); node.currentTime = node.duration - 0.01; node.dispatchEvent(new Event('timeupdate')); return node.currentTime; });
+  assert.ok(wrapped <= markA + 0.3, `Playing past B returns to A, not to the end of the scene (landed at ${wrapped})`);
+  await page.evaluate(() => document.querySelector('[data-action="clear-marks"]').click()); await saved();
+  assert.equal(await page.evaluate(() => document.querySelector('#scene-audio').loop), true, 'With no marks the loop button repeats the whole scene again');
+  await page.evaluate(() => document.querySelector('[data-action="loop"]').click()); await saved();
+
   assert.deepEqual(errors, []);
-  console.log('PASS: listen only hides the scene and reverts; scene tabs mark the actor; practice pauses stay at 1x while read lines follow the speed.');
+  console.log('PASS: listen only, first-letter prompts, scene marks, protected pause, wait for me, cue steps, and an A to B repeat.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
