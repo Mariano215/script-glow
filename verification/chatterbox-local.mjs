@@ -93,8 +93,8 @@ try {
   await see('That is slower than speech, so make the audio before you rehearse');
   await page.locator('.scene-tab').nth(2).click();
   await see('This scene takes about');
-  const offer = page.locator('.notice [data-action="render"]');
-  assert.equal(await offer.count(), 1);
+  const offer = page.locator('.notice [data-action="chatter-make"]');
+  assert.equal(await offer.innerText(), 'Make this scene’s audio now');
   await shot('6-slow-computer');
   await offer.click();
   await until(page, 'the scene made from the offer', () => document.querySelector('.job-complete')?.textContent.includes('Both tracks ready'), long * 2);

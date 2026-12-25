@@ -160,7 +160,7 @@ function chatterNotice(current: Scene | undefined) {
   // People speak about 15 characters a second.
   const seconds = current ? current.lines.filter(line => line.kind === 'dialogue').reduce((sum, line) => sum + line.text.length, 0) / 15 * chatter.speed : 0;
   const offer = chatter.speed > 1 && seconds > 0 && !result && !busy();
-  return `<div class="notice" role="status"><span><strong>The voices are ready.</strong> ${speedText()}${offer ? ` This scene takes about ${howLong(seconds)}.` : ''}</span><span class="notice-actions">${offer ? '<button type="button" class="button primary small" data-action="render">Make this scene’s audio now</button>' : ''}<button type="button" data-action="chatter-note-close">Got it</button></span></div>`;
+  return `<div class="notice" role="status"><span><strong>The voices are ready.</strong> ${speedText()}${offer ? ` This scene takes about ${howLong(seconds)}.` : ''}</span><span class="notice-actions">${offer ? '<button type="button" class="button primary small" data-action="chatter-make">Make this scene’s audio now</button>' : ''}<button type="button" data-action="chatter-note-close">Got it</button></span></div>`;
 }
 // Gemini gets each line after this instruction (see server/hosted.js), so it counts toward what is sent.
 const GEMINI_PREFIX = 'Read this line aloud exactly as written: ';
@@ -1833,7 +1833,7 @@ app.addEventListener('click', async event => {
   if (action === 'import') { fileInput.click(); return; }
   if (action === 'edit') { editScript(); return; }
   if (action === 'help') { openHelp(target.dataset.help); return; }
-  if (action === 'render') { void renderScene(); return; }
+  if (action === 'render' || action === 'chatter-make') { void renderScene(); return; }
   if (action === 'reconnect') { await connect(); flash(ttsOnline ? 'Voices connected.' : 'Still cannot reach the voice service. Open Help, then Troubleshooting.', !ttsOnline); return; }
   if (action === 'dismiss') notice = '';
   if (action === 'scene' || action === 'scope-script') {

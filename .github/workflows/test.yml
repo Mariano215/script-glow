@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -67,7 +67,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run dist:dir
-      - run: node verification/desktop.mjs
+      # Ubuntu blocks the sandbox that Chromium builds for itself, and has no screen here.
+      - name: Let the app start on Linux
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node verification/desktop.mjs
+      # Chatterbox end to end with the real model, about 725 MB from Hugging Face. The files are cached
+      # between runs, keyed on the manifest. verified.json stays out, so a restored copy is always
+      # hashed once before it is used, and speed.json too, so each run measures its own machine.
+      - name: Cache the Chatterbox files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/sg-chatterbox/models
+            !${{ runner.temp }}/sg-chatterbox/models/chatterbox-turbo/verified.json
+            !${{ runner.temp }}/sg-chatterbox/models/chatterbox-turbo/speed.json
+          key: chatterbox-${{ runner.os }}-${{ hashFiles('server/chatterbox/manifest.json') }}
+      - name: Chatterbox in the packed app
+        env:
+          SCRIPT_GLOW_TEST_HOME: ${{ runner.temp }}/sg-chatterbox
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node verification/chatterbox-desktop.mjs
       # Built-in voices end to end with the real model. The files come from the kokoro-assets-v1
       # release, which Mariano publishes by hand and then marks with the KOKORO_ASSETS_PUBLISHED
       # repository variable; until then these steps are skipped. The files are cached between runs,

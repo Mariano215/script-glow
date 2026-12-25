@@ -99,7 +99,7 @@ async function fetchBounded(url, options = {}, max = 25 * 1024 * 1024) {
 }
 
 export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = path.resolve(cacheDir) === path.join(HOME, '.cache') ? path.join(HOME, 'data', 'projects') : path.join(cacheDir, 'projects'), previewDir = path.join(HOME, 'data', 'voice-previews'), connections = DEFAULT_CONNECTIONS, connectionsFile = CONNECTIONS_FILE, secretsFile = SECRETS_FILE, serviceFetch = fetchBounded, firstRunScreen = false, modelsDir = path.join(HOME, 'models', 'kokoro-v1'), kokoro: { available: kokoroAvailable = kokoroOffered(), manifest: kokoroManifest = MANIFEST, fetch: kokoroFetch = fetch, workerFile = WORKER_FILE } = {},
-  chatterboxDir = path.join(HOME, 'models', 'chatterbox-turbo'), voicesDir = path.join(previewDir, '..', 'voices'), chatterbox: { manifest: chatterboxManifest = CHATTERBOX_MANIFEST, fetch: chatterboxFetch = fetch, workerFile: chatterboxWorker = CHATTERBOX_WORKER } = {} } = {}) {
+  chatterboxDir = path.join(HOME, 'models', 'chatterbox-turbo'), voicesDir = path.join(previewDir, '..', 'voices'), chatterbox: { manifest: chatterboxManifest = CHATTERBOX_MANIFEST, fetch: chatterboxFetch = fetch, workerFile: chatterboxWorker = CHATTERBOX_WORKER, timeoutMs: chatterboxTimeout = 180000 } = {} } = {}) {
   const secrets = createSecrets(secretsFile);
   const hosted = hostedVoices({ serviceFetch, secrets }), hostedModels = hostedText({ serviceFetch, secrets });
   // The profile can be rewritten from the Settings screen, so every use reads it live.
@@ -114,7 +114,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
   const kokoroReady = () => assetsReady(modelsDir, kokoroManifest);
   // Chatterbox inside the app: the same voices and names as a Chatterbox server, on this computer's CPU.
   const chatterboxFiles = createDownloader({ dir: chatterboxDir, manifest: chatterboxManifest, fetchImpl: chatterboxFetch, label: 'Chatterbox' });
-  const chatterboxVoice = createKokoroClient({ workerFile: chatterboxWorker, args: [chatterboxDir], timeoutMs: 180000, label: 'Chatterbox' });
+  const chatterboxVoice = createKokoroClient({ workerFile: chatterboxWorker, args: [chatterboxDir], timeoutMs: chatterboxTimeout, label: 'Chatterbox' });
   const chatterboxReady = () => assetsReady(chatterboxDir, chatterboxManifest);
   const chatterboxModel = createHash('sha256').update(JSON.stringify(chatterboxManifest.files)).digest('hex');
   const ownVoices = localVoices(voicesDir);
@@ -480,7 +480,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
       if (!await chatterboxReady()) throw fail('Chatterbox is not downloaded. Download it in Settings, under Who reads the other parts.', 503);
     }
     const pcm = recording
-      ? decodeWav(encodeWav(await chatterboxVoice.speak(recording, text)))
+      ? decodeWav(encodeWav(await chatterboxVoice.speak(recording, text).catch(error => { throw error.status === 504 ? fail(`${error.message} If this computer is too slow, a paid voice service in Settings is faster.`, 504) : error; })))
       : engine() === 'kokoro'
       ? decodeWav(encodeWav(await kokoroVoice.speak(voice.slice('kokoro:'.length), text)))
       : isHosted()

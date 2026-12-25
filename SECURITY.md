@@ -20,6 +20,7 @@ Script Glow is a single-user app that runs on your own computer. It has no accou
 | You choose | What is sent | To whom |
 | --- | --- | --- |
 | Chatterbox on this computer, Ollama on this computer | Nothing | |
+| Downloading Chatterbox for this computer, once | A request for the model files. No script, voice or name | Hugging Face |
 | A hosted voice engine (ElevenLabs, OpenAI, Google Gemini) | The text of each line when new audio is made | That company |
 | A hosted engine for name guesses (OpenAI, Claude, Gemini, Grok, OpenRouter) | Character names only | That company |
 | A Chatterbox or Ollama server on another computer | Lines, names, and your voice recording | That computer |

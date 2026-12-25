@@ -23,7 +23,7 @@ const engine = { engine: 'chatterbox-local', model: '' };
 const recording = (seconds, tone = 40) => { const pcm = Buffer.alloc(Math.round(seconds * 24000) * 2); for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(8000 * Math.sin(i / tone)), i * 2); return encodeWav(pcm); };
 const keyOf = wav => sha(wav.subarray(44)).slice(0, 8);
 
-async function start(t, { downloaded = true, files = FILES, voice = engine, casting = DEFAULT_CONNECTIONS.casting, preview, temp } = {}) {
+async function start(t, { downloaded = true, files = FILES, voice = engine, casting = DEFAULT_CONNECTIONS.casting, preview, temp, timeoutMs } = {}) {
   temp ??= await mkdtemp(path.join(os.tmpdir(), 'script-glow-chatterbox-local-'));
   const dir = path.join(temp, 'models'), previewDir = path.join(temp, 'data', 'voice-previews');
   if (downloaded) for (const [file, bytes] of Object.entries(files)) { await mkdir(path.dirname(path.join(dir, file)), { recursive: true }); await writeFile(path.join(dir, file), bytes); }
@@ -31,7 +31,7 @@ async function start(t, { downloaded = true, files = FILES, voice = engine, cast
   const asked = [];
   const server = createApp({ cacheDir: path.join(temp, 'cache'), previewDir, connectionsFile: path.join(temp, 'connections.json'), secretsFile: path.join(temp, 'secrets.json'),
     connections: { ...DEFAULT_CONNECTIONS, voice, casting }, serviceFetch: async url => { throw new Error(`no network in this test: ${url}`); }, chatterboxDir: dir,
-    chatterbox: { manifest: manifestOf(files), workerFile, fetch: async url => { asked.push(url); const found = Object.entries(files).find(([file]) => url === `https://example.invalid/model/${file}`); return found ? new Response(found[1]) : new Response('missing', { status: 404 }); } } }).listen(0, '127.0.0.1');
+    chatterbox: { manifest: manifestOf(files), workerFile, timeoutMs, fetch: async url => { asked.push(url); const found = Object.entries(files).find(([file]) => url === `https://example.invalid/model/${file}`); return found ? new Response(found[1]) : new Response('missing', { status: 404 }); } } }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(temp, { recursive: true, force: true, maxRetries: 5 }); });
   const calls = async () => (await readFile(path.join(dir, 'calls.log'), 'utf8').catch(() => '')).split('\n').filter(Boolean);
@@ -116,6 +116,8 @@ test('a line that fails stops the render with its reason', async t => {
   assert.equal(failed.status, 'error');
   assert.match(failed.error, /^PARTNER .*The model could not read this line\.$/);
   assert.match((await render(base, CAST, 'crash')).error, /Chatterbox stopped twice on this line/);
+  const slow = await start(t, { timeoutMs: 400 });
+  assert.match((await render(slow.base, CAST, 'hang')).error, /took more than 0.4 seconds on one line.*a paid voice service in Settings is faster/);
 });
 
 test('your own voice stays on this computer, is cast for you, and a new recording is never mixed with old audio', async t => {

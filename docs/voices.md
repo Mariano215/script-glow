@@ -1,8 +1,8 @@
 # Stock voices and your own voice
 
-Chatterbox copies the voice of a short reference recording. Script Glow ships no recordings, but two scripts install free ones into your voice server's `voices` folder.
+Chatterbox copies the voice of a short reference recording. **Chatterbox on this computer** comes with the 16 free recordings listed below, so there is nothing to install. For a Chatterbox server, two scripts install the same recordings into its `voices` folder.
 
-## Install
+## Install on a Chatterbox server
 
 Run these from the Script Glow folder. The folder is created by the voice server on its first start.
 
@@ -32,6 +32,6 @@ Accent and gender labels describe the reference. Chatterbox output can differ.
 
 ## Your own voice
 
-Use **Settings > Your voice > Record my voice**. See [connections.md](connections.md#your-own-voice). Record only your own voice, or the voice of someone who agreed to it. Files in `voice-server/voices/` are ignored by git.
+Use **Settings > Your voice > Record my voice**. See [connections.md](connections.md#your-own-voice). Record only your own voice, or the voice of someone who agreed to it. Files in `voice-server/voices/` are ignored by git. With **Chatterbox on this computer**, recordings stay in `data/voices/` in your user folder and are never sent anywhere.
 
-Every clip Chatterbox makes carries an inaudible Resemble AI watermark.
+Every clip a Chatterbox server makes carries an inaudible Resemble AI watermark that marks it as made by a computer. **Chatterbox on this computer does not add one**, so say so yourself when it matters.
