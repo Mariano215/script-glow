@@ -19,7 +19,7 @@ assert.ok(executablePath, 'No packed app found. Run: npm run dist:dir');
 // Built-in voices: the worker and every package it imports sit outside app.asar, sharp is the empty
 // stub, the LGPL image library is absent, and the license notices sit next to the app.
 const resources = process.platform === 'darwin' ? path.join(path.dirname(executablePath), '..', 'Resources') : path.join(path.dirname(executablePath), 'resources');
-for (const file of ['app.asar.unpacked/server/kokoro/worker.js', 'app.asar.unpacked/server/kokoro/g2p.js', 'app.asar.unpacked/node_modules/@huggingface/transformers/package.json', 'app.asar.unpacked/node_modules/onnxruntime-node/package.json', 'app.asar.unpacked/node_modules/number-to-words/package.json', 'app.asar.unpacked/node_modules/sharp/index.js', 'THIRD_PARTY_NOTICES.md', 'onnxruntime-1.21.0-ThirdPartyNotices.txt'])
+for (const file of ['app.asar.unpacked/server/kokoro/worker.js', 'app.asar.unpacked/server/kokoro/g2p.js', 'app.asar.unpacked/node_modules/@huggingface/transformers/package.json', 'app.asar.unpacked/node_modules/onnxruntime-node/package.json', 'app.asar.unpacked/node_modules/number-to-words/package.json', 'app.asar.unpacked/node_modules/sharp/index.js', 'THIRD_PARTY_NOTICES.md', 'onnxruntime-1.23.2-ThirdPartyNotices.txt'])
   assert.ok(existsSync(path.join(resources, file)), `${file} is in the packed app`);
 assert.equal(existsSync(path.join(resources, 'app.asar.unpacked', 'node_modules', '@img')), false, 'No sharp image library is packed');
 // What the Node runtime never loads stays out (desktop/builder.cjs): the browser runtime, the web
@@ -27,7 +27,7 @@ assert.equal(existsSync(path.join(resources, 'app.asar.unpacked', 'node_modules'
 const unpacked = path.join(resources, 'app.asar.unpacked', 'node_modules');
 assert.equal(existsSync(path.join(unpacked, 'onnxruntime-web')), false, 'onnxruntime-web is not packed');
 assert.deepEqual(readdirSync(path.join(unpacked, '@huggingface', 'transformers', 'dist')).sort(), ['transformers.node.cjs', 'transformers.node.mjs']);
-const runtimes = path.join(unpacked, 'onnxruntime-node', 'bin', 'napi-v3');
+const runtimes = path.join(unpacked, 'onnxruntime-node', 'bin', 'napi-v6');
 assert.deepEqual(readdirSync(runtimes), [process.platform], 'Only this system\'s onnxruntime is packed');
 assert.deepEqual(readdirSync(path.join(runtimes, process.platform)), [process.arch], 'Only this processor\'s onnxruntime is packed');
 // And not onnxruntime's GPU providers, 343 MB the package does not carry: its install script

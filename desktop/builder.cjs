@@ -83,7 +83,7 @@ module.exports = {
   directories: { output: 'release' },
   // Left out: packages the app never loads (scripts/not-shipped.cjs), and the parts of transformers.js
   // its Node build (dist/transformers.node.mjs, what the Kokoro worker imports) never reads: the
-  // browser builds, their 21 MB .wasm, source maps, TypeScript types and the unbundled source.
+  // browser builds, source maps, TypeScript types and the unbundled source.
   files: ['desktop/**', 'server/**', 'dist/**', 'package.json', ...notShipped().map(name => `!node_modules/${name}{,/**}`),
     '!node_modules/@huggingface/transformers/{src,types}{,/**}', '!node_modules/@huggingface/transformers/dist/!(transformers.node.mjs|transformers.node.cjs)'],
   beforePack: ensureCanvasBinding,
@@ -99,10 +99,10 @@ module.exports = {
     'server/kokoro/**', ...unpackedTree('@huggingface/transformers', 'onnxruntime-node', 'number-to-words')],
   // Next to the app, where anyone can read it: the licenses of everything shipped or downloaded.
   extraResources: [{ from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' },
-    { from: 'licenses/onnxruntime-1.21.0-ThirdPartyNotices.txt', to: 'onnxruntime-1.21.0-ThirdPartyNotices.txt' }],
+    { from: 'licenses/onnxruntime-1.23.2-ThirdPartyNotices.txt', to: 'onnxruntime-1.23.2-ThirdPartyNotices.txt' }],
   mac: {
     // onnxruntime-node carries its runtime for every system; each build keeps only its own.
-    files: ['!node_modules/onnxruntime-node/bin/napi-v3/!(darwin){,/**}', '!node_modules/onnxruntime-node/bin/napi-v3/darwin/!(${arch}){,/**}'],
+    files: ['!node_modules/onnxruntime-node/bin/napi-v6/!(darwin){,/**}', '!node_modules/onnxruntime-node/bin/napi-v6/darwin/!(${arch}){,/**}'],
     // Spelled out rather than ${productName}: the space in "Script Glow" survives into the zip's
     // .blockmap name, GitHub turns it into a dot on upload, and electron-updater (which derives
     // that URL by appending .blockmap to the zip URL) then 404s and downloads the whole archive.
@@ -123,7 +123,7 @@ module.exports = {
     },
   },
   win: {
-    files: ['!node_modules/onnxruntime-node/bin/napi-v3/!(win32){,/**}', '!node_modules/onnxruntime-node/bin/napi-v3/win32/!(${arch}){,/**}'],
+    files: ['!node_modules/onnxruntime-node/bin/napi-v6/!(win32){,/**}', '!node_modules/onnxruntime-node/bin/napi-v6/win32/!(${arch}){,/**}'],
     target: 'nsis',
     icon: 'public/brand/script-glow-mark-v2.png',
     ...(azure ? { azureSignOptions: { endpoint: process.env.AZURE_SIGNING_ENDPOINT, codeSigningAccountName: azure, certificateProfileName: process.env.AZURE_CERT_PROFILE, publisherName: process.env.AZURE_PUBLISHER_NAME } } : {}),
@@ -133,9 +133,9 @@ module.exports = {
     // its install script downloads them on Linux x64, which package.json's "allowScripts" denies.
     // Script Glow only ever asks for the CPU provider, so a tree installed before that policy, or
     // past it, must still not turn into an AppImage that carries them.
-    files: ['!node_modules/onnxruntime-node/bin/napi-v3/!(linux){,/**}', '!node_modules/onnxruntime-node/bin/napi-v3/linux/!(${arch}){,/**}',
-      '!node_modules/onnxruntime-node/bin/napi-v3/linux/${arch}/libonnxruntime_providers_cuda.so',
-      '!node_modules/onnxruntime-node/bin/napi-v3/linux/${arch}/libonnxruntime_providers_tensorrt.so'],
+    files: ['!node_modules/onnxruntime-node/bin/napi-v6/!(linux){,/**}', '!node_modules/onnxruntime-node/bin/napi-v6/linux/!(${arch}){,/**}',
+      '!node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime_providers_cuda.so',
+      '!node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime_providers_tensorrt.so'],
     artifactName: 'Script-Glow-${version}-${arch}.${ext}',
     // AppImage over .deb: one file, no package manager, runs on any distribution. Unsigned, as
     // AppImage always is.

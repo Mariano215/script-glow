@@ -57,9 +57,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 // onnxruntime's own notices for the code built into its runtime, from
-// https://github.com/microsoft/onnxruntime/blob/v1.21.0/ThirdPartyNotices.txt. desktop/builder.cjs
+// https://github.com/microsoft/onnxruntime/blob/v1.23.2/ThirdPartyNotices.txt. desktop/builder.cjs
 // ships it next to this file in the app's Resources folder.
-const ORT_NOTICES = 'licenses/onnxruntime-1.21.0-ThirdPartyNotices.txt';
+const ORT_NOTICES = 'licenses/onnxruntime-1.23.2-ThirdPartyNotices.txt';
 if (!existsSync(path.join(root, ORT_NOTICES))) throw new Error(`${ORT_NOTICES} is missing.`);
 const ortNote = name => name.startsWith('onnxruntime-') ? ['', `onnxruntime also includes code from other projects. Their notices are in \`${path.basename(ORT_NOTICES)}\`, next to this file (in the repository: \`${ORT_NOTICES}\`).`] : [];
 const apache = licenseText('node_modules/@huggingface/transformers');
