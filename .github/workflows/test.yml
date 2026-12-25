@@ -106,7 +106,7 @@ jobs:
           SCRIPT_GLOW_TEST_HOME: ${{ runner.temp }}/sg-home
           # The release gate is still false, so the packed app offers the voices only with this set.
           SCRIPT_GLOW_EXPERIMENTAL_KOKORO: '1'
-        run: node verification/kokoro-desktop.mjs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node verification/kokoro-desktop.mjs
       - name: The 20 actor lines through the real word lists
         if: vars.KOKORO_ASSETS_PUBLISHED == 'true'
         env:
