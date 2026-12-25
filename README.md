@@ -9,7 +9,7 @@ Script Glow renders two tracks for any scene or the full script:
 - **Full cast**: every character speaks, so you learn the rhythm.
 - **Practice**: your lines become silence of the exact same length, so you speak them on cue.
 
-By default everything runs on your own machine, and scripts and audio are not sent anywhere. No GPU? In **Settings** you can pick a hosted voice engine (OpenAI, Google Gemini or ElevenLabs) instead. Then the lines you voice are sent to that company, which charges for them.
+By default everything runs on your own machine, and scripts and audio are not sent anywhere. The free voices need no graphics card. If your computer is too slow for them, you can pick a hosted voice engine (OpenAI, Google Gemini or ElevenLabs) in **Settings** instead. Then the lines you voice are sent to that company, which charges for them.
 
 <p align="center"><img src="docs/media/readme-demo.gif" alt="Switching from the full-cast track to the practice track, where the actor's own lines fall silent" width="760"></p>
 
@@ -31,7 +31,7 @@ By default everything runs on your own machine, and scripts and audio are not se
 - **Practice tools**: hide and reveal your lines, listen only, first letters of hidden lines, wait for me on my line, continue when I stop speaking, check what I said against the script, build up line by line, and Repeat A/B looping of one exchange.
 - **Script marking**: separate highlight and playback colors for your role or any character. Marks stay visible in print.
 - **Self-tape**: record yourself on camera against the cast audio, with a count-in, a recording light, and the script beside or over the camera. Trim a take and make an MP4 for casting sites, with a check against Casting Networks, Eco Cast and Spotlight.
-- **Voice engines**: the included Chatterbox server (free and private, best with an NVIDIA GPU), or ElevenLabs, OpenAI, or Google Gemini as paid, hosted alternatives. Record your own voice for your role with Chatterbox.
+- **Voice engines**: Chatterbox inside the app (free, private, no setup), a Chatterbox server (best with an NVIDIA GPU), or ElevenLabs, OpenAI, or Google Gemini as paid, hosted alternatives. Record your own voice for your role with Chatterbox.
 - **Project library**: many projects on disk, listed with edit dates, rename and delete, autosave, `.sgbackup` export and restore, and render reuse when inputs match.
 - **Downloads**: full-cast and practice WAV files.
 - **In-app guide**: press **? Help** in the top bar, or the small **i** beside any screen heading to open the guide at that section. **Ask for help on GitHub** opens an issue with your version and browser already filled in.
@@ -41,7 +41,7 @@ By default everything runs on your own machine, and scripts and audio are not se
 | Component | Required | Purpose |
 | --- | --- | --- |
 | [Node.js](https://nodejs.org) 24+ | Yes | Runs the app and API |
-| Built-in voices, a voice server, or a hosted voice key | Yes, for audio | Reads the script aloud. The built-in voices need nothing else: they run on this computer's CPU and download about 360 MB once. Or use the included [voice server](voice-server/README.md) (Chatterbox, Python 3.12, NVIDIA GPU recommended), or any server with `GET /health`, `GET /v1/voices`, and `POST /v1/tts` (`{ "text", "voice" }` in, WAV out). **Record my voice** also needs `PUT /v1/voices/<name>`. Or skip the server and use an OpenAI, Google Gemini or ElevenLabs API key. |
+| Chatterbox on this computer, a voice server, or a hosted voice key | Yes, for audio | Reads the script aloud. Chatterbox on this computer needs nothing else: it runs inside the app on the CPU, downloads about 725 MB once, and uses about 3 GB of memory while it makes audio. Or use the included [voice server](voice-server/README.md) (Chatterbox, Python 3.12, NVIDIA GPU recommended), or any server with `GET /health`, `GET /v1/voices`, and `POST /v1/tts` (`{ "text", "voice" }` in, WAV out). **Record my voice** also needs `PUT /v1/voices/<name>`. Or skip the server and use an OpenAI, Google Gemini or ElevenLabs API key. |
 | [Ollama](https://ollama.com) or a hosted AI key | Optional | AI voice-type suggestions from character names. Ollama needs an installed model; OpenAI, Claude, Gemini, Grok or OpenRouter need a key. |
 | WhisperX server | Optional | **Check what I said** compares your spoken line with the script. Also used by the health check and the verification scripts. Any server with `POST /v1/audio/transcriptions` (multipart `file`, `model`, `language`; `{ "text" }` out) works. |
 | [FFmpeg](https://ffmpeg.org) | Optional | Faster, exact trim-to-MP4 for self-tapes. Put `ffmpeg` on the PATH or set `SCRIPT_GLOW_FFMPEG` to the program. Without it, Chrome and Edge make the MP4 by playing the take once. `SCRIPT_GLOW_FFMPEG` must point at the program itself, not a `.cmd` or `.bat` file. |
@@ -122,8 +122,9 @@ Docker only publishes the app to this computer (`127.0.0.1:3001`). The voice, Wh
 
 Pick one:
 
-- **Built-in voices (free, private, any laptop, no setup).** Choose **Free voices on this computer** on the welcome screen, or **Built-in voices** under **Who reads the other parts** in Settings. The voice files, about 360 MB, download once into your user folder and are checked before use; a broken download resumes when you press **Try again**. There are 28 English voices, US and UK. They cannot sound like you: **Record my voice** needs Chatterbox. Hidden until the Misaki word-list provenance question is settled ([hexgrad/misaki#107](https://github.com/hexgrad/misaki/issues/107)); until then, set `SCRIPT_GLOW_EXPERIMENTAL_KOKORO=1` to turn them on for development.
-- **On your own machine (free, private, best with an NVIDIA GPU).** Follow [voice-server/README.md](voice-server/README.md) to install the voice server and the free stock voices. Start it before Script Glow. On a Mac it runs on the CPU, which works but is slow.
+- **Chatterbox on this computer (free, private, no setup, can copy your own voice).** Choose **Free voices on this computer** on the welcome screen, or **Chatterbox on this computer** in Settings. The voice model, about 725 MB, downloads once from Hugging Face into your user folder and is checked before use. A broken download resumes when you press **Try again**. You get 16 free voices, and **Record my voice** adds yours. When it is ready, the app times one line and tells you what to expect. On a slow computer, press **Make audio** before you rehearse.
+- **Built-in voices (free, private, any laptop, no setup).** Choose **Smaller free voices on this computer** on the welcome screen, or **Built-in voices** under **Who reads the other parts** in Settings. The voice files, about 360 MB, download once into your user folder and are checked before use; a broken download resumes when you press **Try again**. There are 28 English voices, US and UK. They cannot sound like you: **Record my voice** needs Chatterbox. Hidden until the Misaki word-list provenance question is settled ([hexgrad/misaki#107](https://github.com/hexgrad/misaki/issues/107)); until then, set `SCRIPT_GLOW_EXPERIMENTAL_KOKORO=1` to turn them on for development.
+- **A Chatterbox server (free, private, best with an NVIDIA GPU).** Follow [voice-server/README.md](voice-server/README.md) to install the voice server and the free stock voices. Start it before Script Glow. On a Mac it runs on the CPU, which works but is slow.
 - **Hosted (paid, any laptop).** Start Script Glow, open **Settings**, choose ElevenLabs, OpenAI or Google Gemini under **Who reads the other parts**, press **Add key** under **Keys for paid services**, paste your API key and press **Save key**. Then press **Test the key**, and **Save changes**. Each line is voiced once and kept, so rehearsing the same scene again costs nothing.
 
 ## Configure
@@ -150,7 +151,7 @@ cp connections.example.json data/connections.json      # Windows cmd: copy conne
 
 | Field | Meaning |
 | --- | --- |
-| `voice.engine` | `chatterbox` (local), or `openai`, `gemini`, `elevenlabs` (hosted, needs a key). Optional; missing means `chatterbox`. |
+| `voice.engine` | `chatterbox-local` (inside the app), `chatterbox` (a server), or `openai`, `gemini`, `elevenlabs` (hosted, needs a key). Optional; missing means `chatterbox`. |
 | `voice.model` | Hosted model name. Empty uses the recommended one. |
 | `names.engine` | Who guesses voice types from character names: `ollama` (local, uses `ollama.model`), or `openai`, `anthropic`, `gemini`, `xai`, `openrouter` (hosted, needs a key; only the names are sent). Optional; missing means `ollama`. |
 | `names.model` | Hosted model name for name guesses. Empty uses the recommended one. |
@@ -166,7 +167,7 @@ Rules:
 - `data/connections.json` is gitignored. Without it, the app uses loopback defaults.
 - To use a file somewhere else, set `SCRIPT_GLOW_CONFIG=/path/to/profile.json`. Settings are saved back to that file.
 - URLs must be HTTP(S) and cannot contain credentials, a query string, or a fragment. Do not put API keys in the profile. Invalid profiles stop startup with an error.
-- **Record my voice** keeps a private copy of your recording in `data/voice-previews/actor-preview.wav`. You can also put a WAV there by hand.
+- **Record my voice** keeps a private copy of your recording in `data/voice-previews/actor-preview.wav`, and one under its own name in `data/voices/`. Chatterbox on this computer offers every voice in `data/voices/`. You can also put a WAV there by hand.
 
 Restart the app after you edit the file by hand. See [docs/connections.md](docs/connections.md) for the details.
 
@@ -237,8 +238,10 @@ Changes to the script, cast, your role, pause length, or stage directions need n
 | `data/projects/.trash/` | Deleted projects, kept until moved back by hand | Ignored |
 | `data/connections.json` | Your connection profile | Ignored |
 | `data/voice-previews/` | Your own voice sample, if you recorded one | Ignored |
+| `data/voices/` | The voices you recorded, by name | Ignored |
 | `~/.config/script-glow/secrets.json` (or `%APPDATA%\script-glow\secrets.json`) | Hosted service API keys | Not in this repo |
 | `.cache/` | Line audio cache (512 MiB) and export cache (1 GiB), oldest files removed first | Ignored |
+| `models/chatterbox-turbo/` | Chatterbox for this computer, about 725 MB, downloaded once. **Remove Chatterbox from this computer** in Settings deletes it | Ignored |
 | `models/kokoro-v1/` | Built-in voice files, about 360 MB, downloaded once. **Remove downloaded voices** in Settings deletes them | Ignored |
 | `artifacts/` | Verification output | Ignored |
 
@@ -276,11 +279,15 @@ The UI uses these local endpoints. They are internal and can change.
 | POST | `/api/projects/:id/takes/:file/mp4` | Trim a take (`{ start, end }` in seconds) and save an MP4 beside it |
 | GET | `/api/voices` | Voice IDs from the chosen engine, with labels and genders for hosted voices |
 | GET | `/api/voices/preview?voice=&session=` | A short sample of a hosted or built-in voice, made once and cached |
+| GET | `/api/chatterbox` | Whether Chatterbox is on this computer, how far a download has got, and its measured speed |
+| POST | `/api/chatterbox/download` | Start the Chatterbox download, or join the one running |
+| POST | `/api/chatterbox/speed` | Time one line and keep the result |
+| DELETE | `/api/chatterbox` | Remove the Chatterbox files |
 | GET | `/api/kokoro` | Whether the built-in voice files are here, and how far a download has got |
 | POST | `/api/kokoro/download` | Start the download of the built-in voice files, or join the one running |
 | DELETE | `/api/kokoro` | Remove the built-in voice files |
 | POST | `/api/import` | Extract text from an uploaded PDF (10 MB max) |
-| POST | `/api/voices/mine?name=` | Send a recording of your own voice (`audio/wav`, 5 to 30 s) to Chatterbox and use it for your role |
+| POST | `/api/voices/mine?name=` | Save a recording of your own voice (`audio/wav`, 5 to 30 s) and use it for your role. Unless Chatterbox runs on this computer, it is also sent to your Chatterbox server |
 | POST | `/api/casting/guess-genders` | AI voice-type suggestions for character names |
 | POST | `/api/render` | Start a render job |
 | GET | `/api/jobs/:id` | Render job progress and result |
@@ -310,7 +317,8 @@ node verification/browser.mjs              # also: ai-casting, casting-playback,
                                            # highlighting-scenes, numbered-scenes, own-voice,
                                            # practice-controls, project-library, render-guard,
                                            # self-tape, settings, studio-workspace, voice-library,
-                                           # builtin-voices, say-it-like, listening
+                                           # builtin-voices, say-it-like, listening,
+                                           # chatterbox-local
 ```
 
 Checks against a running app on port 3001 (`npm start` first; GPU checks need the voice server and should run one at a time):
@@ -329,6 +337,7 @@ Service scripts read the URLs from your connection profile. Output goes to `arti
 
 ```
 server/        Express API: rendering, projects, takes, PDF import, casting AI, hosted services, keys, FFmpeg, connection profile
+server/chatterbox/ Chatterbox inside the app: its file list, the worker process, 16 free reference recordings
 server/kokoro/ Built-in voices: text to phonemes (Misaki port), model file download, the worker process
 voice-server/  Optional Chatterbox voice server (Python)
 src/           Vite + TypeScript UI: parser, casting, playback, self-tape, highlights, help, styles
@@ -349,6 +358,7 @@ Dockerfile, docker-compose*.yml  The Docker install (app image; voice-server/Doc
 ## Credits and licenses
 
 - Fonts: DM Sans and Libre Baskerville, SIL Open Font License. See [public/fonts](public/fonts/README.md).
-- Voice previews: generated by Chatterbox from CC0 references ([Kokoro Voices](https://github.com/n33kos/kokoro-voices), [Voice-Zero](https://github.com/OwenTyme/voice-zero)). See [public/voice-previews](public/voice-previews/README.md). No personal voice samples are included.
+- Voice previews: generated by Chatterbox from CC0 references ([Kokoro Voices](https://github.com/n33kos/kokoro-voices), [Voice-Zero](https://github.com/OwenTyme/voice-zero)). See [public/voice-previews](public/voice-previews/README.md). No personal voice samples are included. The CC0 references themselves are in `server/chatterbox/voices/`.
+- Chatterbox on this computer: [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX) by Resemble AI, MIT License. Downloaded on first use.
 - Built-in voices: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, the [Misaki](https://github.com/hexgrad/misaki) word lists and G2P (ported to JavaScript), and PeterReid's grapheme-to-phoneme models, all Apache-2.0. Nothing GPL is used: no espeak-ng. Every component that ships or is downloaded, with its license text: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Script Glow code: [MIT License](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). Bundled fonts and voice previews keep their own licenses above.

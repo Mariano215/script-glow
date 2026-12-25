@@ -14,6 +14,7 @@ import { DEFAULT_CONNECTIONS } from '../server/connections.js';
 
 const candidates = process.platform === 'win32'
   ? ['release/win-unpacked/Script Glow.exe']
+  : process.platform === 'linux' ? ['release/linux-unpacked/script-glow', 'release/linux-unpacked/Script Glow']
   : ['release/mac-arm64/Script Glow.app/Contents/MacOS/Script Glow', 'release/mac/Script Glow.app/Contents/MacOS/Script Glow'];
 const executablePath = candidates.find(file => existsSync(file));
 assert.ok(executablePath, 'No packed app found. Run: npm run dist:dir');

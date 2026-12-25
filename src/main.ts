@@ -53,7 +53,7 @@ let voices: string[] = [];
 // Which engine speaks the cast, and what a hosted engine says about each of its voices.
 let voiceEngine = 'chatterbox';
 let liveVoices: Record<string, { label: string; gender: string; accent?: string }> = {};
-const LOCAL_ENGINES = ['chatterbox', 'kokoro'];
+const LOCAL_ENGINES = ['chatterbox', 'chatterbox-local', 'kokoro'];
 const hostedEngine = () => !LOCAL_ENGINES.includes(voiceEngine);
 // Built-in voices: whether their files are on this computer, and how far a download has got.
 interface KokoroState { status: 'idle' | 'downloading' | 'ready' | 'error'; received: number; total: number; error: string; ready: boolean }
@@ -99,6 +99,68 @@ function kokoroPanel(off: string) {
   if (kokoro.ready) return `<div class="kokoro-panel"><p class="callout" role="note"><strong>Ready.</strong> ${voices.length} English voices, US and UK. Your scene is read on this computer and is never sent anywhere.</p><button type="button" class="text-link is-danger" data-action="kokoro-remove" ${off}>Remove downloaded voices</button></div>`;
   if (kokoro.status === 'downloading') return `<div class="kokoro-panel"><label for="kokoro-progress">Downloading the built-in voices, about ${kokoroMB()} MB · <span data-kokoro-percent>${kokoroPercent()}%</span></label><progress id="kokoro-progress" data-kokoro-progress max="${kokoro.total || 1}" value="${kokoro.received}"></progress><p class="library-note">You can set up the cast meanwhile. Making audio waits until the download is done.</p></div>`;
   return `<div class="kokoro-panel">${kokoro.error ? `<p class="callout is-warn" role="alert">${esc(kokoro.error)}</p>` : ''}<button type="button" class="button primary" data-action="kokoro-download" ${off}>${kokoro.error ? 'Try again' : `Download the voices (about ${kokoroMB()} MB)`}</button><p class="library-note">A one-time download. After that the voices work without an internet connection.</p></div>`;
+}
+// Chatterbox inside the app. It downloads and is followed the same way, and when its files arrive one
+// line is timed, so the actor knows what to expect of this computer. speed: seconds of work for one
+// second of speech, or null before the check.
+let chatter: KokoroState & { speed: number | null } = { status: 'idle', received: 0, total: 0, error: '', ready: false, speed: null };
+let chatterPolling = false, speedChecking = false, speedNote = false;
+const chatterMB = () => Math.max(1, Math.round(chatter.total / 1e6));
+const chatterPercent = () => chatter.total ? Math.floor(100 * chatter.received / chatter.total) : 0;
+const usesChatterLocal = () => voiceEngine === 'chatterbox-local';
+async function pollChatter() {
+  if (chatterPolling) return;
+  chatterPolling = true;
+  try {
+    for (;;) {
+      const was = `${chatter.status}/${chatter.ready}`;
+      chatter = await api<typeof chatter>('/api/chatterbox');
+      if (`${chatter.status}/${chatter.ready}` !== was) await connect();
+      else {
+        document.querySelectorAll<HTMLProgressElement>('progress[data-chatter-progress]').forEach(bar => { bar.max = chatter.total || 1; bar.value = chatter.received; });
+        document.querySelectorAll<HTMLElement>('[data-chatter-percent]').forEach(label => { label.textContent = `${chatterPercent()}%`; });
+      }
+      if (chatter.status !== 'downloading') return;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  } catch { /* the next action or a reload asks again */ } finally { chatterPolling = false; }
+}
+async function downloadChatter() {
+  try { chatter = await api<typeof chatter>('/api/chatterbox/download', { method: 'POST', body: '{}' }); }
+  catch (error) { flash(error instanceof Error ? error.message : 'The download could not start.', true); return; }
+  render(); void pollChatter();
+}
+async function removeChatter() {
+  if (!confirm(`Remove Chatterbox from this computer? This frees about ${chatterMB()} MB. Your own recordings stay. You can download it again at any time.`)) return;
+  try { chatter = await api<typeof chatter>('/api/chatterbox', { method: 'DELETE' }); }
+  catch (error) { flash(error instanceof Error ? error.message : 'Chatterbox could not be removed.', true); return; }
+  await connect();
+}
+async function checkSpeed() {
+  if (speedChecking) return;
+  speedChecking = true; render();
+  try { chatter = await api<typeof chatter>('/api/chatterbox/speed', { method: 'POST', body: '{}', signal: AbortSignal.timeout(6 * 60000) }); speedNote = true; }
+  catch { /* not measured: the Settings card offers it again */ }
+  finally { speedChecking = false; render(); }
+}
+const howLong = (seconds: number) => seconds < 90 ? seconds < 1.5 ? '1 second' : `${Math.round(seconds)} seconds` : `${Math.round(seconds / 60)} minutes`;
+const speedText = () => chatter.speed === null ? '' : `One minute of speech takes this computer about ${howLong(chatter.speed * 60)} to make.${chatter.speed > 1 ? ' That is slower than speech, so make the audio before you rehearse. Audio that is made plays at once, every time.' : ''}`;
+function chatterPanel(off: string) {
+  if (chatter.ready) return `<div class="kokoro-panel"><p class="callout" role="note"><strong>Ready.</strong> Your scene is read on this computer and is never sent anywhere. ${speedChecking ? 'Checking how fast this computer is…' : speedText()}</p>${chatter.speed === null && !speedChecking ? `<button type="button" class="button secondary small" data-action="chatter-speed" ${off}>Check the speed</button>` : ''}<button type="button" class="text-link is-danger" data-action="chatter-remove" ${off || (speedChecking ? 'disabled' : '')}>Remove Chatterbox from this computer</button></div>`;
+  if (chatter.status === 'downloading') return `<div class="kokoro-panel"><label for="chatter-progress">Downloading Chatterbox, about ${chatterMB()} MB · <span data-chatter-percent>${chatterPercent()}%</span></label><progress id="chatter-progress" data-chatter-progress max="${chatter.total || 1}" value="${chatter.received}"></progress><p class="library-note">You can set up the cast meanwhile. Making audio waits until the download is done.</p></div>`;
+  return `<div class="kokoro-panel">${chatter.error ? `<p class="callout is-warn" role="alert">${esc(chatter.error)}</p>` : ''}<button type="button" class="button primary" data-action="chatter-download" ${off}>${chatter.error ? 'Try again' : `Download Chatterbox (about ${chatterMB()} MB)`}</button><p class="library-note">A one-time download. After that it works without an internet connection. It uses about 3 GB of memory while it makes audio.</p></div>`;
+}
+// The same on the rehearsal screen, where a new user is when the download runs and the check ends.
+function chatterNotice(current: Scene | undefined) {
+  if (!usesChatterLocal()) return '';
+  if (chatter.status === 'downloading') return `<div class="notice" role="status"><span><strong>Downloading the voices,</strong> about ${chatterMB()} MB, once. <span data-chatter-percent>${chatterPercent()}%</span> done. You can look around and set up your cast.</span></div>`;
+  if (!chatter.ready) return `<div class="notice ${chatter.error ? 'error' : ''}" role="status"><span>${chatter.error ? esc(chatter.error) : '<strong>One step left:</strong> download the voices, and the cast can start reading.'}</span><span class="notice-actions"><button type="button" class="button primary small" data-action="chatter-download">${chatter.error ? 'Try again' : `Download (about ${chatterMB()} MB)`}</button></span></div>`;
+  if (speedChecking) return '<div class="notice" role="status"><span>The voices are here. Checking how fast this computer is…</span></div>';
+  if (!speedNote || chatter.speed === null) return '';
+  // People speak about 15 characters a second.
+  const seconds = current ? current.lines.filter(line => line.kind === 'dialogue').reduce((sum, line) => sum + line.text.length, 0) / 15 * chatter.speed : 0;
+  const offer = chatter.speed > 1 && seconds > 0 && !result && !busy();
+  return `<div class="notice" role="status"><span><strong>The voices are ready.</strong> ${speedText()}${offer ? ` This scene takes about ${howLong(seconds)}.` : ''}</span><span class="notice-actions">${offer ? '<button type="button" class="button primary small" data-action="chatter-make">Make this scene’s audio now</button>' : ''}<button type="button" data-action="chatter-note-close">Got it</button></span></div>`;
 }
 // Gemini gets each line after this instruction (see server/hosted.js), so it counts toward what is sent.
 const GEMINI_PREFIX = 'Read this line aloud exactly as written: ';
@@ -711,8 +773,10 @@ function finishRenderUI() {
   const status = document.querySelector('#player-status')!;
   if (result && legacyAudio) status.textContent = 'This audio was made before parentheticals were silenced. Make the audio again to leave them out.';
   else if (!result) status.textContent = busy() ? `Making audio: ${job?.completed || 0} of ${job?.total || 0} lines`
+    : usesChatterLocal() && chatter.status === 'downloading' ? 'Downloading the voices. Press Play and the audio is made once they arrive.'
     : voiceEngine === 'kokoro' && kokoro.status === 'downloading' ? 'Downloading the built-in voices. Press Play and the audio is made once they arrive.'
     : canGenerate ? 'Press Play to make the audio and listen'
+    : usesChatterLocal() ? 'The voices are not downloaded yet. Download them in Settings.'
     : voiceEngine === 'kokoro' ? 'The built-in voices are not downloaded yet. Download them in Settings.' : 'Voices are not connected yet';
   // A hosted engine is paid per character, so the most this press can send is shown before it.
   const paid = hostedEngine() && current ? renderInputs(current).scene.lines.filter(line => line.kind === 'dialogue' || prefs.directions).reduce((sum, line) => sum + line.text.length + (voiceEngine === 'gemini' ? GEMINI_PREFIX.length : 0), 0) : 0;
@@ -897,9 +961,10 @@ function showFirstRun() {
   const welcomeStep = () => `<h2 id="first-run-title">Welcome to Script Glow</h2> <button type="button" class="info-button" data-action="help" data-help="quick-start" aria-haspopup="dialog" aria-label="Open the guide: how to set up a voice service">i</button>
     <p>Choose who reads the other parts. You can change this at any time in Settings.</p>
     <div class="first-run-choices">
-      ${kokoroAvailable ? `<button type="button" data-choice="builtin"><strong>Free voices on this computer <em>Recommended</em></strong><span>No setup. Works on any laptop. Downloads about ${kokoroMB()} MB once.</span></button>` : ''}
-      <button type="button" data-choice="hosted"><strong>Use a paid voice service${kokoroAvailable ? '' : ' <em>Recommended</em>'}</strong><span>OpenAI, Google Gemini or ElevenLabs. Works on any laptop. You need an API key from the service, which charges for the audio it makes.</span></button>
-      <button type="button" data-choice="own"><strong>I have my own voice server</strong><span>Chatterbox on this computer or another one. Free and private.</span></button>
+      <button type="button" data-choice="local"><strong>Free voices on this computer <em>Recommended</em></strong><span>No setup and no account. Can copy your own voice. Downloads about ${chatterMB()} MB once.</span></button>
+      ${kokoroAvailable ? `<button type="button" data-choice="builtin"><strong>Smaller free voices on this computer</strong><span>No setup. Works on any laptop. Downloads about ${kokoroMB()} MB once.</span></button>` : ''}
+      <button type="button" data-choice="hosted"><strong>Use a paid voice service</strong><span>OpenAI, Google Gemini or ElevenLabs. Works on any laptop. You need an API key from the service, which charges for the audio it makes.</span></button>
+      <button type="button" data-choice="own"><strong>I have my own voice server</strong><span>A Chatterbox server that you run yourself, on this computer or another one. Free and private.</span></button>
       <button type="button" data-choice="skip"><strong>Skip for now</strong><span>Look around with the sample script. The cast cannot read until you choose a voice service.</span></button>
     </div>`;
   const hostStep = () => `<h2 id="first-run-title">Where is your voice server?</h2>
@@ -972,6 +1037,14 @@ function showFirstRun() {
     if (!choice) return;
     dialog.close();
     await loadSettings(true);
+    // Chatterbox on this computer, the same way as the built-in voices below.
+    if (choice === 'local') {
+      if (settingsDraft) settingsDraft.voice = { engine: 'chatterbox-local', model: '' };
+      await saveSettingsNow();
+      if (settingsError) { flash(settingsNotice || 'The voices could not be chosen.', true); return; }
+      if (!chatter.ready) await downloadChatter();
+      return;
+    }
     // Built-in voices: the choice is saved at once and the download starts; the cast can be set up meanwhile.
     if (choice === 'builtin') {
       if (settingsDraft) settingsDraft.voice = { engine: 'kokoro', model: '' };
@@ -1247,7 +1320,7 @@ const PROVIDERS: Record<string, { label: string; site: string; use: string }> = 
   // Not a paid service: the shared secret for a Chatterbox server on another computer (VOICE_TOKEN).
   chatterbox: { label: 'Voice server token', site: '', use: 'Only for a Chatterbox server on another computer' },
 };
-const SERVICE_LABELS: Record<string, string> = { chatterbox: 'Voices (Chatterbox)', ollama: 'Local AI (Ollama)', whisperx: 'Transcription (WhisperX)' };
+const SERVICE_LABELS: Record<string, string> = { chatterbox: 'Voices (Chatterbox server)', ollama: 'Local AI (Ollama)', whisperx: 'Transcription (WhisperX)' };
 function settingsMarkup(): string {
   const draft = settingsDraft;
   if (!draft) return '<p class="library-note">Reading your service settings…</p>';
@@ -1264,15 +1337,17 @@ function settingsMarkup(): string {
   const keyFor = (provider: string) => settingsKeys.find(item => item.provider === provider && item.configured);
   const engine = draft.voice.engine, spec = settingsEngines[engine];
   const engines: [string, string, string, string][] = [
+    ['chatterbox-local', 'Chatterbox on this computer', 'Runs inside Script Glow. No server and no key. Can copy your own voice.', 'Free · Private · No setup'],
     ...(kokoroAvailable ? [['kokoro', 'Built-in voices', 'Runs inside Script Glow on any laptop. No voice server and no key.', 'Free · Private · No setup'] as [string, string, string, string]] : []),
-    ['chatterbox', 'Chatterbox', 'Free and private. Runs on this computer or on your own voice server.', 'Free · Private'],
+    ['chatterbox', 'Chatterbox server', 'A voice server you run yourself, on this computer or another one. Best with an NVIDIA graphics card.', 'Free · Private'],
     ['elevenlabs', 'ElevenLabs', 'The most natural voices. Uses the voices in your ElevenLabs account.', 'Paid · Your library'],
     ['openai', 'OpenAI', 'Clear, reliable voices. Any laptop.', 'Paid · 13 voices'],
     ['gemini', 'Google Gemini', 'A wide range of voices. Any laptop.', 'Paid · 30 voices'],
   ];
   const engineCard = ([value, title, text, tag]: [string, string, string, string]) => {
     const needsKey = !LOCAL_ENGINES.includes(value);
-    const status = value === 'kokoro' ? kokoro.ready ? '<span class="pill is-ok">✓ Ready</span>' : kokoro.status === 'downloading' ? `<span class="pill">Downloading <span data-kokoro-percent>${kokoroPercent()}%</span></span>` : '<span class="pill is-warn">Not downloaded</span>'
+    const status = value === 'chatterbox-local' ? chatter.ready ? '<span class="pill is-ok">✓ Ready</span>' : chatter.status === 'downloading' ? `<span class="pill">Downloading <span data-chatter-percent>${chatterPercent()}%</span></span>` : '<span class="pill is-warn">Not downloaded</span>'
+      : value === 'kokoro' ? kokoro.ready ? '<span class="pill is-ok">✓ Ready</span>' : kokoro.status === 'downloading' ? `<span class="pill">Downloading <span data-kokoro-percent>${kokoroPercent()}%</span></span>` : '<span class="pill is-warn">Not downloaded</span>'
       : needsKey ? keyFor(value) ? '<span class="pill is-ok">✓ Key saved</span>' : '<span class="pill is-warn">Needs a key</span>' : '<span class="pill is-ok">No key needed</span>';
     // A button is interactive content, so clicking it does not select the radio the label wraps.
     return `<label class="engine-card ${engine === value ? 'is-selected' : ''}"><input type="radio" name="service-engine" id="service-engine-${value}" value="${value}" ${engine === value ? 'checked' : ''} ${off}><span class="engine-title">${title}<em>${tag}</em></span><span class="engine-text">${text}</span>${status}<button type="button" class="info-button" data-action="help" data-help="service-${value}" aria-haspopup="dialog" aria-label="How to set up ${esc(title)}, step by step" title="How to set up ${esc(title)}">i</button></label>`;
@@ -1298,7 +1373,7 @@ function settingsMarkup(): string {
           <p class="library-note">Read the passage in your normal voice. Stop is available after ${VOICE_MIN_S} seconds; recording ends by itself at ${VOICE_MAX_S}.</p>` : voiceTake ? `
           <p class="field-label">NEW RECORDING · ${voiceTake.seconds.toFixed(1)} SECONDS</p><audio class="personal-sample" controls src="${voiceTake.url}"></audio>
           <div class="voice-buttons"><button type="button" class="button primary" data-action="voice-save" ${voiceSaving || voiceTake.seconds < VOICE_MIN_S || voiceTake.seconds > 30 ? 'disabled' : ''}>${voiceSaving ? 'Saving…' : 'Use this recording'}</button><button type="button" class="button secondary" data-action="voice-record" ${voiceSaving ? 'disabled' : ''}>Record again</button><button type="button" class="text-link" data-action="voice-discard" ${voiceSaving ? 'disabled' : ''}>Discard</button></div>
-          <p class="library-note">Using it sends the recording to your Chatterbox server as <strong>${esc(draft.casting.preferredActorVoice || 'MyVoice')}</strong> and keeps a private copy on this computer.</p>` : `
+          <p class="library-note">${engine === 'chatterbox-local' ? `Using it saves the recording on this computer as <strong>${esc(draft.casting.preferredActorVoice || 'MyVoice')}</strong>. It is never sent anywhere.` : `Using it sends the recording to your Chatterbox server as <strong>${esc(draft.casting.preferredActorVoice || 'MyVoice')}</strong> and keeps a private copy on this computer.`}</p>` : `
           <div class="voice-buttons"><button type="button" class="button primary" data-action="voice-record" ${off}><span aria-hidden="true">●</span> Record my voice</button><label class="text-link voice-file-label">or choose a file<input id="voice-file" type="file" accept="audio/*" hidden></label></div>
           <p class="library-note">About 20 seconds of you reading a short passage aloud. Record only your own voice.</p>`;
   const sections: [string, string][] = [['set-voices', 'Voices'], ['set-mine', 'Your voice'], ['set-names', 'Name guesses'], ['set-keys', 'Keys'], ['set-advanced', 'Advanced']];
@@ -1310,17 +1385,17 @@ function settingsMarkup(): string {
         <h2 tabindex="-1" id="set-voices-title">Who reads the other parts</h2> <button type="button" class="info-button" data-action="help" data-help="settings" aria-haspopup="dialog" aria-label="How voice engines work" title="How voice engines work">i</button>
         <p class="section-lead">The engine that speaks your scene partners. Parts you cast by hand are kept when you switch.</p>
         <fieldset class="engine-grid"><legend class="visually-hidden">Voice engine</legend>${engines.map(engineCard).join('')}</fieldset>
-        ${engine === 'kokoro' ? kokoroAvailable ? kokoroPanel(off) : '<p class="callout is-warn" role="note">Built-in voices are not available in this version. Choose another engine.</p>' : engine === 'chatterbox' ? row('service-chatterbox', 'Your Chatterbox server address', 'For example http://192.168.1.20:8095. Script Glow only asks it for its voices, and sends it one only when you record your own.', `${input('service-chatterbox', draft.chatterbox.url, 'url', 'placeholder="For example http://192.168.1.20:8095"')}${result('chatterbox')}`)
+        ${engine === 'chatterbox-local' ? chatterPanel(off) : engine === 'kokoro' ? kokoroAvailable ? kokoroPanel(off) : '<p class="callout is-warn" role="note">Built-in voices are not available in this version. Choose another engine.</p>' : engine === 'chatterbox' ? row('service-chatterbox', 'Your Chatterbox server address', 'For example http://192.168.1.20:8095. Script Glow only asks it for its voices, and sends it one only when you record your own.', `${input('service-chatterbox', draft.chatterbox.url, 'url', 'placeholder="For example http://192.168.1.20:8095"')}${result('chatterbox')}`)
           : `<p class="callout" role="note"><strong>${esc(spec?.label ?? engine)} is paid.</strong> When you make audio, the lines of that scene are sent to ${esc(spec?.label ?? engine)} to be read aloud. Lines already made are kept and never sent twice. Your script file and your takes stay here.</p>
           ${keyFor(engine) ? '' : `<p class="callout is-warn" role="note">No ${esc(spec?.label ?? engine)} key yet. <button type="button" class="text-link" data-action="settings-jump" data-target="set-keys">Add it under Keys</button>.</p>`}
           ${row('service-voice-model', 'Model', 'The recommended one suits most scenes.', `<select id="service-voice-model" ${off}>${(spec?.models ?? []).map(name => `<option value="${name === spec?.model ? '' : esc(name)}" ${(draft.voice.model || spec?.model) === name ? 'selected' : ''}>${esc(name)}${name === spec?.model ? ' (recommended)' : ''}</option>`).join('')}</select>${result('voice', true)}`)}`}
       </section>
       <section class="settings-section" id="set-mine" aria-labelledby="set-mine-title">
-        <h2 tabindex="-1" id="set-mine-title">Your own voice</h2> <button type="button" class="info-button" data-action="help" data-help="service-chatterbox" aria-haspopup="dialog" aria-label="How to use your own voice, step by step" title="How to use your own voice, step by step">i</button>
-        <p class="section-lead">Hear your own lines in your voice when you listen to the full cast.${engine !== 'chatterbox' ? ' <strong>Only used with Chatterbox.</strong>' : ''}</p>
+        <h2 tabindex="-1" id="set-mine-title">Your own voice</h2> <button type="button" class="info-button" data-action="help" data-help="${engine === 'chatterbox' ? 'service-chatterbox' : 'service-chatterbox-local'}" aria-haspopup="dialog" aria-label="How to use your own voice, step by step" title="How to use your own voice, step by step">i</button>
+        <p class="section-lead">Hear your own lines in your voice when you listen to the full cast.${engine !== 'chatterbox' && engine !== 'chatterbox-local' ? ' <strong>Only used with Chatterbox.</strong>' : ''}</p>
         <div class="voice-recorder">${recorder}${voiceNotice ? `<p class="callout ${voiceError ? 'is-warn' : ''}" role="status">${esc(voiceNotice)}</p>` : ''}</div>
         ${castingConfig.previewUrl ? `<div class="setting-row"><div class="setting-text"><span class="setting-label">Your current sample</span></div><div class="setting-control"><audio class="personal-sample" controls preload="none" src="${esc(castingConfig.previewUrl)}"></audio></div></div>` : ''}
-        ${row('service-voice', 'Voice name', 'The name your voice has on the Chatterbox server.', input('service-voice', draft.casting.preferredActorVoice, 'text', 'placeholder="MyVoice"'))}
+        ${row('service-voice', 'Voice name', engine === 'chatterbox-local' ? 'The name your voice has in the cast list. Record under a new name to add another voice.' : 'The name your voice has on the Chatterbox server.', input('service-voice', draft.casting.preferredActorVoice, 'text', 'placeholder="MyVoice"'))}
       </section>
       <section class="settings-section" id="set-names" aria-labelledby="set-names-title">
         <h2 tabindex="-1" id="set-names-title">Guess voice types from names</h2> <button type="button" class="info-button" data-action="help" data-help="service-ollama" aria-haspopup="dialog" aria-label="How to set up name guessing, step by step" title="How to set up name guessing, step by step">i</button>
@@ -1346,7 +1421,7 @@ function settingsMarkup(): string {
       <section class="settings-section" id="set-advanced" aria-labelledby="set-advanced-title">
         <h2 tabindex="-1" id="set-advanced-title">Advanced</h2>
         <details class="advanced"${settingsAdvancedOpen ? ' open' : ''}><summary><span class="when-closed">Show advanced settings</span><span class="when-open">Hide advanced settings</span></summary>
-          ${engine === 'chatterbox' ? '' : row('service-chatterbox', 'Your Chatterbox server address', 'Used for your own voice, and when you switch back to Chatterbox.', `${input('service-chatterbox', draft.chatterbox.url, 'url', 'placeholder="For example http://192.168.1.20:8095"')}${result('chatterbox')}`)}
+          ${engine === 'chatterbox' ? '' : row('service-chatterbox', 'Your Chatterbox server address', engine === 'chatterbox-local' ? 'Used when you switch to the Chatterbox server.' : 'Used for your own voice, and when you switch back to the Chatterbox server.', `${input('service-chatterbox', draft.chatterbox.url, 'url', 'placeholder="For example http://192.168.1.20:8095"')}${result('chatterbox')}`)}
           ${row('service-whisperx', 'WhisperX server', 'Used by Check what I said, on the Practice card. Your line is sent there after the scene has already moved on, and compared with the script. Listening itself needs no server.', `${input('service-whisperx', draft.whisperx.url)}${result('whisperx')}`)}
           ${row('service-name', 'Name of this set-up', 'Shown when Script Glow starts, so you know which computer you are on.', input('service-name', draft.name, 'text'))}
           <p class="library-note">Addresses are saved in <code>data/connections.json</code>, which never holds a key, so it is safe to copy to another computer.</p>
@@ -1569,7 +1644,8 @@ function render() {
       <header class="topbar"><nav class="studio-menu" aria-label="Studio screens"><a href="#rehearsal" data-screen="rehearsal">Rehearsal</a><a href="#cast" data-screen="cast">Cast <span>${parsed.characters.length}</span></a><a href="#selftape" data-screen="selftape">Self-tape${takes.length ? ` <span>${takes.length}</span>` : ''}</a><a href="#projects" data-screen="projects">Projects</a><a href="#settings" data-screen="settings">Settings</a></nav><div class="breadcrumb">${esc(prefs.name)}</div><p id="project-save-status" class="save-status" role="status" aria-live="polite"></p><button type="button" class="help-button" data-action="help" aria-haspopup="dialog">? Help</button><div class="private-pill"><span></span> ${hostedEngine() ? `HOSTED VOICES · ${esc(engineName().toUpperCase())}` : 'PRIVATE STUDIO'}</div></header>
       <section class="page-heading"><div><p class="eyebrow">A LITTLE PRACTICE. A BETTER PERFORMANCE.</p><h1 id="screen-title" tabindex="-1">Make the scene yours<span>.</span></h1><p>Find your rhythm. Learn your lines. Be ready when it counts.</p></div><div class="page-heading-actions"><button type="button" class="info-button is-page" data-action="help" data-help="quick-start" aria-haspopup="dialog" aria-label="Step by step help for this screen" title="Step by step help for this screen">i</button><button class="button secondary" data-action="edit">${icon('edit', 17)} Edit script</button></div></section>
       ${notice ? `<div class="notice ${noticeError ? 'error' : ''}" role="${noticeError ? 'alert' : 'status'}"><span>${esc(notice)}</span><button data-action="dismiss" aria-label="Dismiss notification">${icon('close', 16)}</button></div>` : ''}
-      ${connectionChecked && !ttsOnline ? hostedEngine()
+      ${connectionChecked ? chatterNotice(current) : ''}
+      ${connectionChecked && !ttsOnline && !usesChatterLocal() ? hostedEngine()
         ? `<div class="notice voices-offline" role="status"><span><strong>One step left:</strong> add your ${esc(engineName())} key, and the cast can start reading.</span><span class="notice-actions"><a class="button primary small" href="#settings">Add the key in Settings</a></span></div>`
         : `<div class="notice error voices-offline" role="status"><span><strong>Voices are not connected.</strong> Script Glow cannot make audio until its voice service is running.</span><span class="notice-actions"><button type="button" data-action="reconnect">Check again</button><button type="button" data-action="help">How to fix</button></span></div>` : ''}
       ${parsed.scenes.length ? parsed.warnings.map(warning => `<div class="notice" role="status">${esc(warning)}</div>`).join('') : ''}
@@ -1614,9 +1690,9 @@ function render() {
 }
 function progressMarkup() {
   if (!job) return '';
-  if (job.status === 'error') return `<div class="job-error">${esc(job.error || 'The audio could not be made. Check the voice engine and try again.')}${voiceEngine === 'kokoro' && !kokoro.ready && kokoro.status !== 'downloading' ? ' <button type="button" class="button secondary small" data-action="kokoro-download">Download the built-in voices</button>' : ''}</div>`;
+  if (job.status === 'error') return `<div class="job-error">${esc(job.error || 'The audio could not be made. Check the voice engine and try again.')}${voiceEngine === 'kokoro' && !kokoro.ready && kokoro.status !== 'downloading' ? ' <button type="button" class="button secondary small" data-action="kokoro-download">Download the built-in voices</button>' : ''}${usesChatterLocal() && !chatter.ready && chatter.status !== 'downloading' ? ' <button type="button" class="button secondary small" data-action="chatter-download">Download the voices</button>' : ''}</div>`;
   if (job.status === 'complete') return `<div class="job-complete">${icon('check', 14)} Both tracks ready · ${time(result?.duration || 0)}</div>`;
-  return `<div class="job-label"><span>${job.status === 'queued' ? (hostedEngine() ? `Queued for ${engineName()}` : voiceEngine === 'kokoro' ? 'Queued' : 'Queued for the local GPU') : `${job.completed} of ${job.total} lines generated`}</span><button data-action="cancel">Cancel</button></div><progress max="${job.total || 1}" value="${job.completed}"></progress><small class="cold-start">The first time can take a few minutes.</small>`;
+  return `<div class="job-label"><span>${job.status === 'queued' ? (hostedEngine() ? `Queued for ${engineName()}` : voiceEngine === 'kokoro' || usesChatterLocal() ? 'Queued' : 'Queued for the local GPU') : `${job.completed} of ${job.total} lines generated`}</span><button data-action="cancel">Cancel</button></div><progress max="${job.total || 1}" value="${job.completed}"></progress><small class="cold-start">The first time can take a few minutes.</small>`;
 }
 async function connect(restoreOnStartup = false) {
   const responses = await Promise.allSettled([api<{ tts: { ok: boolean } }>('/api/health'), api<{ voices: string[]; engine?: string; details?: typeof liveVoices }>('/api/voices'), api<{ casting: typeof castingConfig; voice?: { engine: string }; firstRun?: boolean; kokoroAvailable?: boolean }>('/api/connections')]);
@@ -1633,6 +1709,9 @@ async function connect(restoreOnStartup = false) {
   const previousCast = JSON.stringify(prefs.cast);
   castDefaults();
   if (previousCast !== JSON.stringify(prefs.cast) || restoreOnStartup && generation === 0 && !result && !busy()) invalidate(true);
+  try { chatter = await api<typeof chatter>('/api/chatterbox'); } catch { /* the next action or a reload asks again */ }
+  if (chatter.status === 'downloading') void pollChatter();
+  else if (usesChatterLocal() && chatter.ready && chatter.speed === null) void checkSpeed();
   // The switch is off: /api/kokoro does not exist, so it is never called.
   if (kokoroAvailable) {
     try { kokoro = await api<KokoroState>('/api/kokoro'); } catch { /* the next action or a reload asks again */ }
@@ -1754,7 +1833,7 @@ app.addEventListener('click', async event => {
   if (action === 'import') { fileInput.click(); return; }
   if (action === 'edit') { editScript(); return; }
   if (action === 'help') { openHelp(target.dataset.help); return; }
-  if (action === 'render') { void renderScene(); return; }
+  if (action === 'render' || action === 'chatter-make') { void renderScene(); return; }
   if (action === 'reconnect') { await connect(); flash(ttsOnline ? 'Voices connected.' : 'Still cannot reach the voice service. Open Help, then Troubleshooting.', !ttsOnline); return; }
   if (action === 'dismiss') notice = '';
   if (action === 'scene' || action === 'scope-script') {
@@ -1773,6 +1852,10 @@ app.addEventListener('click', async event => {
   if (action === 'clear-marks') { prefs.loopA = ''; prefs.loopB = ''; applyRate(); persist(); }
   if (action === 'build-restart') { restartBuild(); if (result) audio.currentTime = (prefs.loopA && result.cues.find(item => item.lineId === prefs.loopA)?.start) || 0; }
   if (action === 'test-service') { await testService(target.dataset.service!); return; }
+  if (action === 'chatter-download') { await downloadChatter(); return; }
+  if (action === 'chatter-remove') { await removeChatter(); return; }
+  if (action === 'chatter-speed') { await checkSpeed(); return; }
+  if (action === 'chatter-note-close') { speedNote = false; render(); return; }
   if (action === 'kokoro-download') { await downloadKokoro(); return; }
   if (action === 'kokoro-remove') { await removeKokoro(); return; }
   if (action === 'voice-record') { discardVoice(); await startVoiceRecording(); return; }

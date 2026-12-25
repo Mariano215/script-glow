@@ -33,7 +33,7 @@ const sections: [string, string, string][] = [
     <li>Press <strong>Preview voice</strong> to hear a sample. Accent labels describe the reference recordings; generated delivery can vary. Some voices have no sample.</li>
     <li>Press <strong>I’m playing this role</strong> on your character. Your selected role is silent in practice mode.</li>
     <li>Press <strong>Highlight lines</strong> to mark a character’s dialogue in the script, whether or not you are playing them.</li>
-    <li><strong>Your own voice:</strong> in Settings, press <strong>Record my voice</strong> and read the short passage (5 to 30 seconds). Script Glow uses it for your role with Chatterbox.</li>
+    <li><strong>Your own voice:</strong> in Settings, press <strong>Record my voice</strong> and read the short passage (5 to 30 seconds). Script Glow uses it for your role with Chatterbox on this computer or a Chatterbox server.</li>
   </ul>`],
   ['selftape', 'Self-tape', `<ul>
     <li>Open <strong>Self-tape</strong> and press <strong>Turn on camera and microphone</strong>. The camera stays off, and nothing is recorded, until you do.</li>
@@ -56,7 +56,7 @@ const sections: [string, string, string][] = [
     <li>A take recorded as WebM is marked for conversion, since some casting sites only take MP4.</li>
   </ul>`],
   ['settings', 'Settings and paid services', `<ul>
-    <li><strong>Who reads the other parts:</strong> choose the built-in voices (free, private, no key, where your version offers them), Chatterbox (free and private; fast with an NVIDIA graphics card, slow without one), ElevenLabs, OpenAI, or Google Gemini. A hosted engine is paid: the lines of a scene are sent to it when you make audio, and lines already made are kept and never sent twice. Choose its model, or leave the recommended one.</li>
+    <li><strong>Who reads the other parts:</strong> choose Chatterbox on this computer (free, private, no key, and it can copy your own voice), the built-in voices (where your version offers them), a Chatterbox server that you run yourself (fast with an NVIDIA graphics card), ElevenLabs, OpenAI, or Google Gemini. A hosted engine is paid: the lines of a scene are sent to it when you make audio, and lines already made are kept and never sent twice. Choose its model, or leave the recommended one.</li>
     <li>Press <strong>Test this server</strong> for Chatterbox, or <strong>Test the key</strong> for a hosted engine, to check the connection before you rehearse.</li>
     <li><strong>Your own voice:</strong> press <strong>Record my voice</strong> and read the passage aloud (5 to 30 seconds), or press <strong>or choose a file</strong>. Listen back, then press <strong>Use this recording</strong>. Name it under Voice name. Only used with Chatterbox.</li>
     <li><strong>Guess voice types from names:</strong> choose who guesses, Ollama (this computer, free, needs an installed model) or a hosted engine (OpenAI, Claude, Gemini, Grok or OpenRouter, which charge a very small amount per guess). Only the names are sent, never the script.</li>
@@ -81,7 +81,7 @@ const sections: [string, string, string][] = [
     <li>Scanned PDFs have no text. Run OCR on them before import.</li>
   </ul>`],
   ['troubleshooting', 'Troubleshooting', `<dl>
-    <dt>“Voices not connected”</dt><dd>The voice server is not running or not reachable. Start it (see <code>voice-server/README.md</code>), check its address in <strong>Settings</strong>, press <strong>Test this server</strong>, then <strong>Check again</strong>. With a paid engine, check that its key is saved under <strong>Keys for paid services</strong>.</dd>
+    <dt>“Voices not connected”</dt><dd>With Chatterbox on this computer, download it in <strong>Settings</strong>. With a Chatterbox server, the voice server is not running or not reachable. Start it (see <code>voice-server/README.md</code>), check its address in <strong>Settings</strong>, press <strong>Test this server</strong>, then <strong>Check again</strong>. With a paid engine, check that its key is saved under <strong>Keys for paid services</strong>.</dd>
     <dt>AI suggestions do not appear</dt><dd>Open <strong>Settings</strong>, <strong>Guess voice types from names</strong>, and choose Ollama with an installed model, or a paid service with its key. Casting by hand works without it.</dd>
     <dt>Play is disabled</dt><dd>The scene has no dialogue, the voices are not connected, or audio or an AI check is still in progress.</dd>
     <dt>Wrong scenes or characters</dt><dd>Open <strong>Edit script</strong>. The preview under the text shows the detected counts before you save.</dd>
@@ -89,11 +89,11 @@ const sections: [string, string, string][] = [
     <dt><strong>Make MP4</strong> is disabled</dt><dd>Install FFmpeg, or use Chrome or Edge, which can make an MP4 without it. To install FFmpeg: on Windows run <code>winget install Gyan.FFmpeg</code>, on a Mac <code>brew install ffmpeg</code>, on Linux <code>sudo apt install ffmpeg</code> (or your system's package manager). Then restart Script Glow.</dd>
     <dt>“The voice server refused the token”</dt><dd>The Chatterbox server was started with <code>VOICE_TOKEN</code>. Paste the same value under <strong>Keys for paid services</strong>, <strong>Voice server token</strong>.</dd>
   </dl>`],
-  ['privacy', 'Privacy', `<p>Script Glow runs on this computer. Scripts, casting, settings and audio are saved under <code>data/</code> on this machine and go only to the voice and AI services you configure. With Chatterbox and Ollama on this computer, no script, audio or names leave the machine. The desktop app asks GitHub for a newer release each time it starts. A newer one is downloaded and installed the next time you quit. That request carries no script, audio, names or settings. If they run on another computer, the lines, names and your voice recording go to that computer. If you choose a hosted voice engine (ElevenLabs, OpenAI or Google Gemini) in Settings, the lines of each scene you voice are sent to that company, which charges for them. If a hosted AI (OpenAI, Claude, Gemini, Grok or OpenRouter) guesses voice types, only the character names are sent to it. Your script file, your settings and your self-tapes are never sent to either. API keys are kept in your private user folder, not in the project, never shown again once saved, and never included in a project backup. The app has no user accounts, so keep it on <code>127.0.0.1</code> and do not expose it to a network.</p>`],
+  ['privacy', 'Privacy', `<p>Script Glow runs on this computer. Scripts, casting, settings and audio are saved under <code>data/</code> on this machine and go only to the voice and AI services you configure. With Chatterbox and Ollama on this computer, no script, audio or names leave the machine. Downloading Chatterbox for this computer, once, asks Hugging Face for the model files and sends nothing about you. The desktop app asks GitHub for a newer release each time it starts. A newer one is downloaded and installed the next time you quit. That request carries no script, audio, names or settings. If they run on another computer, the lines, names and your voice recording go to that computer. If you choose a hosted voice engine (ElevenLabs, OpenAI or Google Gemini) in Settings, the lines of each scene you voice are sent to that company, which charges for them. If a hosted AI (OpenAI, Claude, Gemini, Grok or OpenRouter) guesses voice types, only the character names are sent to it. Your script file, your settings and your self-tapes are never sent to either. API keys are kept in your private user folder, not in the project, never shown again once saved, and never included in a project backup. The app has no user accounts, so keep it on <code>127.0.0.1</code> and do not expose it to a network.</p>`],
   // Opened by the ⓘ buttons beside each service in Settings. Written for someone who has never
   // made an API key before, so every step names the button to press and where it is.
   ['keys', 'What a key is, and how to add one', `<p>A paid service will not talk to Script Glow until you prove the account is yours. It does that with a <strong>key</strong>: a long line of letters and numbers you copy from that company’s website once and paste here. It is like a password for one app, and you can cancel it at any time without changing your real password.</p>
-    <p>You only need a key for a paid service. The built-in voices, Chatterbox on this computer and Ollama need none.</p>
+    <p>You only need a key for a paid service. Chatterbox on this computer, the built-in voices and Ollama need none.</p>
     <ol>
       <li>Get the key from the service. The ⓘ button beside each service below gives the exact steps for that one.</li>
       <li>In Script Glow, open <strong>Settings</strong>, then <strong>Keys for paid services</strong>.</li>
@@ -104,6 +104,16 @@ const sections: [string, string, string][] = [
     </ol>
     <p>Once saved, a key is never shown again, only its first and last few characters. That is normal. If you lose it, make a new one on the service’s website and press <strong>Replace</strong> here. Keys are kept in your private user folder, never in the project, and never in a backup you send to someone else.</p>
     <p>These companies redesign their websites from time to time, so a button may have moved since this was written. The links here go to the right page rather than describing where to click. If one is wrong, say so with <strong>Ask for help on GitHub</strong> at the bottom of this guide and it will be fixed.</p>`],
+  ['service-chatterbox-local', 'Chatterbox on this computer, step by step', `<p><strong>Free. Private. No account, no key and no server.</strong> Chatterbox runs inside Script Glow. It reads the other parts in 16 free voices, and it can copy your own voice. Your script and your recordings never leave this computer.</p>
+    <ol>
+      <li>Open <strong>Settings</strong>. Under <strong>Who reads the other parts</strong>, click the <strong>Chatterbox on this computer</strong> card.</li>
+      <li>Press <strong>Download Chatterbox</strong>. This happens once and is about 725 MB. If it stops, press <strong>Try again</strong> and it goes on from where it was.</li>
+      <li>When the card says <strong>✓ Ready</strong>, Script Glow reads one line to see how fast this computer is, and tells you what to expect.</li>
+      <li>For your own voice, go to <strong>Your own voice</strong>, press <strong>Record my voice</strong>, and read the short passage. Listen back, then press <strong>Use this recording</strong>.</li>
+      <li>Open <strong>Cast</strong> and pick a voice for each character.</li>
+    </ol>
+    <p>It needs no graphics card, but it does need about 3 GB of free memory while it makes audio. On a slower computer, press <strong>Make audio</strong> before you rehearse. Audio that is made is kept and plays at once.</p>
+    <p>Copy only your own voice, or the voice of someone who said yes. The audio carries no hidden mark that says a computer made it.</p>`],
   ['service-kokoro', 'Built-in voices, step by step', `<p><strong>Free. Private. No account and no key.</strong> These voices run inside Script Glow on this computer. Nothing you write or record leaves the machine.</p>
     <p class="callout is-warn" role="note">They are held back in some versions while a licensing question about their word lists is settled. If <strong>Built-in voices</strong> is not on the Settings screen, your version does not have them yet: use one of the services below instead.</p>
     <ol>
@@ -114,18 +124,18 @@ const sections: [string, string, string][] = [
       <li>Open <strong>Cast</strong> and pick a voice for each character.</li>
     </ol>
     <p>These voices work on any laptop, with no graphics card. On an older machine the first scene takes longer while the model loads, and audio you have already made is reused rather than made again.</p>`],
-  ['service-chatterbox', 'Chatterbox, step by step', `<p><strong>Free and private, but it needs a separate program running.</strong> Chatterbox is a voice server. It can run on this computer or on another one on your home network.</p>
-    <p>It is fast on a computer with an NVIDIA graphics card and slow without one. If that sounds like work, use <strong>Built-in voices</strong> instead. They need no server at all.</p>
+  ['service-chatterbox', 'Chatterbox server, step by step', `<p><strong>Free and private, but it needs a separate program running.</strong> This is Chatterbox as a voice server. It can run on this computer or on another one on your home network.</p>
+    <p>It is fast on a computer with an NVIDIA graphics card and slow without one. If that sounds like work, use <strong>Chatterbox on this computer</strong> instead. It needs no server at all.</p>
     <ol>
       <li>Start the Chatterbox server by following <code>voice-server/README.md</code> in the Script Glow folder.</li>
       <li>Note the address it prints, for example <code>http://127.0.0.1:8095</code> on this computer, or <code>http://192.168.1.20:8095</code> on another one.</li>
-      <li>In Script Glow, open <strong>Settings</strong> and click the <strong>Chatterbox</strong> card.</li>
+      <li>In Script Glow, open <strong>Settings</strong> and click the <strong>Chatterbox server</strong> card.</li>
       <li>Paste the address into <strong>Your Chatterbox server address</strong>.</li>
       <li>Press <strong>Test this server</strong>. A green tick means Script Glow can reach it.</li>
       <li>Press <strong>Save changes</strong>.</li>
     </ol>
     <p>If the server was started with a <code>VOICE_TOKEN</code>, paste that same value under <strong>Keys for paid services</strong>, <strong>Voice server token</strong>, or the server will refuse Script Glow.</p>
-    <p>Chatterbox is also the only engine that can speak your own lines in your own voice. See <strong>Your own voice</strong> in Settings.</p>`],
+    <p>A Chatterbox server can also speak your own lines in your own voice. See <strong>Your own voice</strong> in Settings.</p>`],
   ['service-elevenlabs', 'ElevenLabs, step by step', `<p><strong>Paid.</strong> The most natural voices, and it uses the voices already in your ElevenLabs account. You are charged for the dialogue it reads, counted by character. Lines Script Glow has already made are kept and never paid for twice.</p>
     <p>Getting the key:</p>
     <ol>
