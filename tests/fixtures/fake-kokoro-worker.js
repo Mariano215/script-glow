@@ -1,4 +1,4 @@
-// Stands in for server/kokoro/worker.js in tests: the same messages, no model. The text decides
+// Stands in for server/kokoro/worker.js and server/chatterbox/worker.js in tests: the same messages, no model. The text decides
 // what happens: "hang" never answers, "crash" exits, "crash-once" exits only the first time,
 // "fail" answers with an error, "slow ..." takes a moment. Every request is logged to calls.log in
 // the folder given as the first argument, and this process id to worker.pid there. The audio carries
@@ -11,7 +11,9 @@ const port = process.parentPort;
 writeFileSync(path.join(dir, 'worker.pid'), String(process.pid));
 const reply = message => port ? port.postMessage(message) : process.send(message);
 let busy = false;
-async function handle({ id, voice, text }) {
+async function handle({ id, voice: asked, text }) {
+  // Chatterbox is sent the recording to copy; its key says which one.
+  const voice = asked.key?.slice(0, 8) ?? asked;
   appendFileSync(path.join(dir, 'calls.log'), `${voice}|${text}\n`);
   if (busy) { reply({ id, error: 'Two requests at once.' }); return; }
   busy = true;

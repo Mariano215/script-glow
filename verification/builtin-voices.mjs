@@ -1,4 +1,4 @@
-// Browser check for the built-in voices: the welcome's first choice, the download progress in
+// Browser check for the built-in voices: the welcome's second choice, the download progress in
 // Settings, Ready, the voices in the cast, Remove, and Try again after a failed download. The model
 // files and the worker are fakes, so nothing is downloaded from the internet and no model runs.
 import assert from 'node:assert/strict';
@@ -42,8 +42,8 @@ try {
   page.on('dialog', dialog => dialog.accept());
   await page.goto(`${base}/#rehearsal`);
   await until(page, 'the welcome', () => !!document.querySelector('dialog.first-run[open]'));
-  assert.equal(await page.locator('dialog.first-run [data-choice]').first().getAttribute('data-choice'), 'builtin', 'Built-in voices come first');
-  assert.match(await page.locator('[data-choice="builtin"]').innerText(), /Recommended[\s\S]*Downloads about 3 MB once/);
+  assert.equal(await page.locator('dialog.first-run [data-choice]').nth(1).getAttribute('data-choice'), 'builtin', 'Built-in voices come after Chatterbox');
+  assert.match(await page.locator('[data-choice="builtin"]').innerText(), /Downloads about 3 MB once/);
 
   // Choosing it saves the engine at once and starts the download.
   await page.click('[data-choice="builtin"]');
@@ -99,7 +99,7 @@ try {
     page.on('dialog', dialog => dialog.accept());
     await page.goto(`${offBase}/#rehearsal`);
     await until(page, 'the welcome without built-in voices', () => !!document.querySelector('dialog.first-run[open]'));
-    assert.equal(await page.locator('dialog.first-run [data-choice]').count(), 3, 'No built-in voices choice when the switch is off');
+    assert.equal(await page.locator('dialog.first-run [data-choice]').count(), 4, 'No built-in voices choice when the switch is off');
     assert.equal(await page.locator('[data-choice="builtin"]').count(), 0);
     await page.click('[data-choice="skip"]');
     await page.goto(`${offBase}/#settings`);

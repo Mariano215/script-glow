@@ -57,8 +57,8 @@ async function ensureCanvasBinding(context) {
   }
 }
 
-// The Kokoro worker runs from app.asar.unpacked, like the PDF worker, so every package it can import
-// is unpacked with it (onnxruntime-node also loads native libraries, which cannot load from an
+// The Kokoro and Chatterbox workers run from app.asar.unpacked, like the PDF worker, so every package they can import
+// is unpacked with them (onnxruntime-node also loads native libraries, which cannot load from an
 // archive). The list follows package-lock.json, so a new dependency is never missed.
 function unpackedTree(...roots) {
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')).packages;
@@ -82,7 +82,7 @@ module.exports = {
   productName: 'Script Glow',
   directories: { output: 'release' },
   // Left out: packages the app never loads (scripts/not-shipped.cjs), and the parts of transformers.js
-  // its Node build (dist/transformers.node.mjs, what the Kokoro worker imports) never reads: the
+  // its Node build (dist/transformers.node.mjs, what both workers import) never reads: the
   // browser builds, source maps, TypeScript types and the unbundled source.
   files: ['desktop/**', 'server/**', 'dist/**', 'package.json', ...notShipped().map(name => `!node_modules/${name}{,/**}`),
     '!node_modules/@huggingface/transformers/{src,types}{,/**}', '!node_modules/@huggingface/transformers/dist/!(transformers.node.mjs|transformers.node.cjs)'],
@@ -96,7 +96,7 @@ module.exports = {
   // DOMMatrix/Path2D polyfills outside a browser. The worker's own files are named directly;
   // it needs no other sibling from server/.
   asarUnpack: ['server/pdf-worker.js', 'server/pdf-text.js', 'node_modules/pdfjs-dist/**', 'node_modules/@napi-rs/**',
-    'server/kokoro/**', ...unpackedTree('@huggingface/transformers', 'onnxruntime-node', 'number-to-words')],
+    'server/kokoro/**', 'server/chatterbox/worker.js', ...unpackedTree('@huggingface/transformers', 'onnxruntime-node', 'number-to-words')],
   // Next to the app, where anyone can read it: the licenses of everything shipped or downloaded.
   extraResources: [{ from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' },
     { from: 'licenses/onnxruntime-1.23.2-ThirdPartyNotices.txt', to: 'onnxruntime-1.23.2-ThirdPartyNotices.txt' }],

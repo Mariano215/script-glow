@@ -1,0 +1,131 @@
+// Browser check for Chatterbox on this computer: the welcome's first choice, the download, the speed
+// check, your own voice, a scene read by the cast, a slow computer's offer, Remove, and Try again
+// after a failed download. The model files and the worker are fakes, so it needs no internet.
+//   node verification/chatterbox-local.mjs
+// With a folder of real model files the real worker speaks instead:
+//   node verification/chatterbox-local.mjs <models>/chatterbox-turbo
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from '../server/app.js';
+import { CHATTERBOX_MANIFEST } from '../server/chatterbox/voices.js';
+import { DEFAULT_CONNECTIONS } from '../server/connections.js';
+import { launch, until } from './lib.mjs';
+
+const real = process.argv[2] && path.resolve(process.argv[2]);
+const temp = await mkdtemp(path.join(os.tmpdir(), 'script-glow-chatterbox-local-'));
+const file = path.join(temp, 'connections.json'), shots = process.env.SHOTS;
+const fakes = { 'config.json': Buffer.from('{}'), 'onnx/model_q4.onnx': Buffer.alloc(3_000_000, 7) };
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const manifest = real ? CHATTERBOX_MANIFEST : { version: 1, base: 'https://example.invalid/model', folders: true, files: Object.entries(fakes).map(([name, bytes]) => ({ path: name, size: bytes.length, sha256: sha(bytes) })) };
+let offline = false;
+// Each file arrives in pieces with pauses, so there is progress to show.
+const modelFetch = async url => {
+  if (offline) throw new TypeError('fetch failed');
+  const name = url.slice(manifest.base.length + 1), bytes = real ? await readFile(path.join(real, name)) : fakes[name];
+  if (!bytes) return new Response('missing', { status: 404 });
+  const step = Math.ceil(bytes.length / 12);
+  return new Response(new ReadableStream({ async start(controller) {
+    for (let at = 0; at < bytes.length; at += step) { controller.enqueue(bytes.subarray(at, at + step)); await new Promise(resolve => setTimeout(resolve, 150)); }
+    controller.close();
+  } }));
+};
+const app = createApp({ cacheDir: path.join(temp, 'cache'), projectsDir: path.join(temp, 'projects'), previewDir: path.join(temp, 'previews'), connectionsFile: file, secretsFile: path.join(temp, 'secrets.json'), connections: DEFAULT_CONNECTIONS, firstRunScreen: true,
+  serviceFetch: async url => { throw new Error(`nothing is listening on ${url}`); }, chatterboxDir: path.join(temp, 'models', 'chatterbox-turbo'),
+  chatterbox: { manifest, fetch: modelFetch, ...(real ? {} : { workerFile: fileURLToPath(new URL('../tests/fixtures/fake-kokoro-worker.js', import.meta.url)) }) } });
+const server = app.listen(0, '127.0.0.1');
+await new Promise(resolve => server.once('listening', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+const browser = await launch();
+const long = real ? 120000 : 15000;
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  const shot = async name => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+  const see = (text, timeout = 15000) => page.locator('.notice', { hasText: text }).first().waitFor({ timeout });
+
+  await page.goto(`${base}/#rehearsal`);
+  await until(page, 'the welcome', () => !!document.querySelector('dialog.first-run[open]'));
+  assert.equal(await page.locator('dialog.first-run [data-choice]').first().getAttribute('data-choice'), 'local', 'Chatterbox on this computer comes first');
+  assert.match(await page.locator('[data-choice="local"]').innerText(), /Recommended[\s\S]*Can copy your own voice\. Downloads about \d+ MB once/);
+  await shot('1-welcome');
+
+  // One click: the engine is saved, the files arrive, and the speed is told on the same screen.
+  await page.click('[data-choice="local"]');
+  await see('Downloading the voices');
+  await shot('2-downloading');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).voice.engine, 'chatterbox-local');
+  await see('One minute of speech takes this computer about', long);
+  await shot('3-ready');
+  console.log(await page.locator('.notice', { hasText: 'The voices are ready' }).innerText());
+  await page.click('[data-action="chatter-note-close"]');
+  assert.equal(await page.locator('.notice', { hasText: 'The voices are ready' }).count(), 0, 'Got it closes the note');
+
+  // Your own voice, from a file. It stays on this computer and is cast for your role.
+  await page.goto(`${base}/#settings`);
+  await page.waitForSelector('#service-engine-chatterbox-local:checked');
+  await shot('4-settings');
+  await page.setInputFiles('#voice-file', fileURLToPath(new URL('../server/chatterbox/voices/VoiceZero-Ruth.wav', import.meta.url)));
+  await page.locator('[data-action="voice-save"]').waitFor();
+  assert.match(await page.locator('.voice-recorder').innerText(), /saves the recording on this computer as MyVoice\. It is never sent anywhere/);
+  await page.click('[data-action="voice-save"]');
+  await until(page, 'the voice saved', () => document.querySelector('.voice-recorder')?.textContent.includes('Saved as MyVoice'));
+  assert.deepEqual(await readdir(path.join(temp, 'voices')), ['MyVoice.wav']);
+  await page.goto(`${base}/#cast`);
+  await until(page, 'your voice in the cast', () => [...document.querySelectorAll('select[data-cast]')].some(select => select.value === 'MyVoice'));
+  assert.ok(await page.locator('select[data-cast]').first().locator('option').count() >= 17, '16 free voices and yours');
+
+  // A scene, read by the cast.
+  await page.goto(`${base}/#rehearsal`);
+  await page.click('.render-button');
+  await until(page, 'both tracks', () => document.querySelector('.job-complete')?.textContent.includes('Both tracks ready'), long * 2);
+  await shot('5-scene-made');
+
+  // A slow computer is offered the whole scene before rehearsing. A scene that has audio is not.
+  await page.route('**/api/chatterbox', async route => { const answer = await route.fetch(); await route.fulfill({ response: answer, json: { ...await answer.json(), speed: null } }); });
+  await page.route('**/api/chatterbox/speed', async route => { const state = await (await fetch(`${base}/api/chatterbox`)).json(); await route.fulfill({ json: { ...state, speed: 4 } }); });
+  await page.reload();
+  await see('That is slower than speech, so make the audio before you rehearse');
+  await page.locator('.scene-tab').nth(2).click();
+  await see('This scene takes about');
+  const offer = page.locator('.notice [data-action="render"]');
+  assert.equal(await offer.count(), 1);
+  await shot('6-slow-computer');
+  await offer.click();
+  await until(page, 'the scene made from the offer', () => document.querySelector('.job-complete')?.textContent.includes('Both tracks ready'), long * 2);
+  await page.unroute('**/api/chatterbox'); await page.unroute('**/api/chatterbox/speed');
+
+  // Phone width: the page does not scroll sideways.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${base}/#settings`); await page.reload();
+  await page.waitForSelector('#service-engine-chatterbox-local:checked');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'No sideways scroll at 390 px');
+  await shot('7-settings-phone');
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Remove, then a download without internet, then Try again.
+  await page.click('[data-action="chatter-remove"]');
+  await page.locator('[data-action="chatter-download"]').first().waitFor();
+  assert.equal(await stat(path.join(temp, 'models', 'chatterbox-turbo')).catch(() => null), null, 'The files are gone');
+  assert.deepEqual(await readdir(path.join(temp, 'voices')), ['MyVoice.wav'], 'Your recording stays');
+  offline = true;
+  await page.click('#set-voices [data-action="chatter-download"]');
+  await until(page, 'the reason', () => document.querySelector('#set-voices [role="alert"]')?.textContent.includes('internet connection'));
+  await shot('8-no-internet');
+  offline = false;
+  await page.click('#set-voices [data-action="chatter-download"]');
+  await until(page, 'Ready again', () => document.querySelector('label.engine-card:has(#service-engine-chatterbox-local)')?.textContent.includes('Ready'), long);
+  await until(page, 'the speed on the card', () => document.querySelector('#set-voices')?.textContent.includes('One minute of speech'), long);
+  assert.deepEqual(errors, [], 'No errors in the page');
+  console.log(`PASS: Chatterbox on this computer works from the welcome to a finished scene (${real ? 'real model' : 'fake model'}).`);
+} finally {
+  await browser.close();
+  server.close();
+  await rm(temp, { recursive: true, force: true, maxRetries: 5 });
+}
+process.exit(0);
