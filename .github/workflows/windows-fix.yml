@@ -1,0 +1,63 @@
+# TEMPORARY. Where must the Visual C++ files sit for the installed app to find them? Never merge.
+name: windows-fix
+on:
+  push:
+    branches: [test/windows-fix]
+permissions: { contents: read, actions: read }
+jobs:
+  fix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: installers-Windows, path: setup, run-id: 51989192691, github-token: "${{ github.token }}" }
+      - name: Test driver only, no browser download
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/drv" && cp -r verification/installers src "$RUNNER_TEMP/drv/" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/"
+          mkdir -p "$RUNNER_TEMP/drv/verification" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/verification/" && mv "$RUNNER_TEMP/drv/installers" "$RUNNER_TEMP/drv/verification/installers"
+          cd "$RUNNER_TEMP/drv" && echo '{"type":"module"}' > package.json && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.55.0 --no-audit --no-fund
+      - name: Take away the Visual C++ files, as on a computer where nothing installed them
+        run: |
+          New-Item -ItemType Directory -Force keep | Out-Null
+          Get-ChildItem "$env:SystemRoot\System32\*" -Include msvcp140*.dll, vcruntime140*.dll, concrt140.dll | Where-Object Name -notmatch 'clr0400' | ForEach-Object {
+            Copy-Item $_.FullName keep
+            takeown /F $_.FullName | Out-Null; icacls $_.FullName /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $_.FullName "$($_.Name).away"
+            Write-Host "RESULT removed $($_.Name) $($_.VersionInfo.FileVersion)"
+          }
+      - name: Install
+        run: ./verification/installers/windows.ps1 -Setup (Get-ChildItem setup -Recurse -Filter *.exe).FullName -Name fix
+      - name: Baseline, files missing
+        continue-on-error: true
+        run: node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" $env:APP out missing full
+      - name: Which Visual C++ files this machine's app folder asks for
+        run: |
+          $node = Get-ChildItem (Split-Path $env:APP) -Recurse -Filter onnxruntime_binding.node | Select-Object -First 1 -ExpandProperty FullName
+          "BINDING=$(Split-Path $node)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "RESULT binding $node"
+          Get-ChildItem keep | ForEach-Object { Write-Host "RESULT kept $($_.Name) $($_.VersionInfo.FileVersion) $($_.Length)" }
+      - name: Next to the voice engine
+        continue-on-error: true
+        run: |
+          foreach ($f in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "keep\$f" $env:BINDING }
+          node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" $env:APP out beside-engine full
+      - name: Back in Windows, as Microsoft's installer does it
+        if: always()
+        continue-on-error: true
+        run: |
+          foreach ($f in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Remove-Item "$env:BINDING\$f" }
+          Get-ChildItem "$env:SystemRoot\System32\*.dll.away" | ForEach-Object { Rename-Item $_.FullName ($_.Name -replace '\.away$', '') }
+          node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" $env:APP out restored full
+      - name: Pictures
+        if: always()
+        run: node verification/installers/pictures.mjs
