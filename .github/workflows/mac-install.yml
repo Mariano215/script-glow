@@ -1,0 +1,107 @@
+# TEMPORARY. Builds the real installers (unsigned, nothing published), then installs and uses them on
+# machines that did not build them. Never merge this branch.
+name: mac-install
+on:
+  push:
+    branches: [test/mac-install]
+permissions:
+  contents: read
+concurrency:
+  group: mac-install
+  cancel-in-progress: true
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+jobs:
+  build-mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+          compression-level: 0
+          retention-days: 7
+  mac:
+    needs: build-mac
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-latest]
+        runtime: [main]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - &node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 24 }
+      - &driver
+        name: Test driver only, no browser download
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/drv" && cp -r verification/installers src "$RUNNER_TEMP/drv/" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/"
+          mkdir -p "$RUNNER_TEMP/drv/verification" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/verification/" && mv "$RUNNER_TEMP/drv/installers" "$RUNNER_TEMP/drv/verification/installers"
+          cd "$RUNNER_TEMP/drv" && echo '{"type":"module"}' > package.json && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.55.0 --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: installers-macOS, path: setup }
+      - name: Open the disk image and drag the app to Applications
+        run: bash verification/installers/mac.sh "$(find setup -name "*-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64).dmg")" main strip
+      - name: Use the installed app
+        id: use
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/drv/verification/installers/drive.mjs" "/Applications/Script Glow.app" out main full
+      - name: Open it a second time
+        continue-on-error: true
+        run: node "$RUNNER_TEMP/drv/verification/installers/drive.mjs" "/Applications/Script Glow.app" out main-again again
+      - &pictures
+        name: Pictures
+        if: always()
+        run: node verification/installers/pictures.mjs
+      - &save
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "result-${{ matrix.os }}-${{ matrix.runtime }}", path: out, retention-days: 14 }
+      - name: Verdict
+        if: steps.use.outcome == 'failure'
+        run: exit 1
+  published:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+        runtime: [published]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *driver
+      - name: Download 0.5.1 from the public release page
+        shell: bash
+        run: |
+          case "$RUNNER_OS-$(uname -m)" in Windows*) f=Script-Glow-Setup-0.5.1.exe;; macOS-arm64) f=Script-Glow-0.5.1-arm64.dmg;; *) f=Script-Glow-0.5.1-x64.dmg;; esac
+          mkdir -p setup && curl -fsSL --retry 3 -o "setup/$f" "https://github.com/Mariano215/script-glow/releases/download/v0.5.1/$f"
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./verification/installers/windows.ps1 -Setup (Get-ChildItem setup -Filter *.exe).FullName -Name published
+      - name: Install on a Mac
+        if: runner.os == 'macOS'
+        run: bash verification/installers/mac.sh "$(ls setup/*.dmg)" published keep
+      - name: Look at the first screen
+        shell: bash
+        run: node "$RUNNER_TEMP/drv/verification/installers/drive.mjs" "${APP:-/Applications/Script Glow.app}" out published look
+      - *pictures
+      - *save
