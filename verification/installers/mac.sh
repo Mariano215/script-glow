@@ -21,7 +21,7 @@ say Gatekeeper "$(spctl --assess --type execute -vv "$app" 2>&1 | tr '\n' ' ')"
 say 'notarization ticket' "$(xcrun stapler validate "$app" 2>&1 | tail -1)"
 # What a person sees on the first double-click.
 open "$app" 2>&1 | head -3; sleep 12
-screencapture -x "out/$name-first-double-click.png" || true
+screencapture -x -t jpg "out/$name-first-double-click.jpg" && sips -Z 1200 -s formatOptions 45 "out/$name-first-double-click.jpg" > /dev/null || true
 say 'running after the first double-click' "$(pgrep -f 'Script Glow.app/Contents/MacOS' > /dev/null && echo yes || echo 'no, or waiting for an answer')"
 pkill -f 'Script Glow.app/Contents' ; sleep 2
 if [ "$3" = strip ]; then xattr -dr com.apple.quarantine "$app"; fi

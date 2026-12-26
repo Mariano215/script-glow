@@ -111,6 +111,10 @@ jobs:
           Copy-Item "$env:APPDATA\Script Glow\models" "$folder\AppData\Script Glow\models" -Recurse
           $env:SCRIPT_GLOW_HOME = "$folder\AppData\Script Glow"
           node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" "$folder\AppData\Programs\Script Glow.exe" out main-accented-name full
+      - &pictures
+        name: Pictures
+        if: always()
+        run: node verification/installers/pictures.mjs
       - &save
         if: always()
         uses: actions/upload-artifact@v4
@@ -143,6 +147,7 @@ jobs:
       - name: Open it a second time
         continue-on-error: true
         run: node "$RUNNER_TEMP/drv/verification/installers/drive.mjs" "/Applications/Script Glow.app" out main-again again
+      - *pictures
       - *save
       - name: Verdict
         if: steps.use.outcome == 'failure'
@@ -174,4 +179,5 @@ jobs:
       - name: Look at the first screen
         shell: bash
         run: node "$RUNNER_TEMP/drv/verification/installers/drive.mjs" "${APP:-/Applications/Script Glow.app}" out published look
+      - *pictures
       - *save

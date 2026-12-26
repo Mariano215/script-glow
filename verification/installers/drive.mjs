@@ -18,7 +18,7 @@ const note = (step, value) => { report.steps.push({ at: +((Date.now() - began) /
 
 // An ordinary user's PATH has none of the developer tools on this machine.
 const env = { ...process.env };
-if (win) { for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key]; env.Path = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map(part => path.join(env.SystemRoot, part)).join(';'); }
+if (win) { for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key]; env.Path = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map(part => path.join(process.env.SystemRoot, part)).join(';'); }
 const args = [`--remote-debugging-port=${PORT}`];
 const child = mac ? spawn('open', ['-n', exe, ...(process.env.SCRIPT_GLOW_HOME ? ['--env', `SCRIPT_GLOW_HOME=${process.env.SCRIPT_GLOW_HOME}`] : []), '--args', ...args], { stdio: 'inherit' })
   : spawn(exe, process.platform === 'linux' ? [...args, '--no-sandbox'] : args, { env, stdio: 'ignore', detached: true });
@@ -36,7 +36,7 @@ const sample = () => {
 const sampler = setInterval(sample, 4000);
 
 let browser, page, failed = false;
-const shot = async label => { try { await page.screenshot({ path: path.join(out, `${name}-${label}.png`) }); } catch (error) { console.log(`no picture for ${label}: ${error.message}`); } };
+const shot = async label => { try { await page.screenshot({ path: path.join(out, `${name}-${label}.jpg`), type: 'jpeg', quality: 45 }); } catch (error) { console.log(`no picture for ${label}: ${error.message}`); } };
 const text = selector => page.evaluate(target => [...document.querySelectorAll(target)].map(element => element.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean), selector);
 const until = async (what, check, limit) => { const end = Date.now() + limit; for (;;) { const value = await check(); if (value) return value; if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`); await pause(500); } };
 const press = selector => page.evaluate(target => { const element = document.querySelector(target); if (!element) throw new Error(`Nothing matches ${target}`); if (element.disabled) throw new Error(`${target} is disabled`); element.click(); }, selector);

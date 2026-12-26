@@ -9,7 +9,7 @@ function Picture($label) {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-    $image.Save("$PWD\$Out\$Name-$label.png")
+    $image.Save("$PWD\$Out\$Name-$label.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
   } catch { Say "picture $label" "not taken: $_" }
 }
 Say 'system' "$((Get-CimInstance Win32_OperatingSystem).Caption) $env:PROCESSOR_ARCHITECTURE"
