@@ -61,9 +61,10 @@ function receive({ id, voice, text }) {
     catch (error) { reply({ id, error: `Chatterbox could not read this line: ${error.message}` }); }
   });
 }
-if (port) port.on('message', event => receive(event.data));
+if (port) { port.on('message', event => receive(event.data)); reply({ ready: true }); }
 else if (process.send) {
   process.on('message', receive);
   // Under plain Node the worker goes when the server does.
   process.on('disconnect', () => process.exit(0));
+  reply({ ready: true });
 }

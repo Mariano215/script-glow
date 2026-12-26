@@ -245,6 +245,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
+## Microsoft Visual C++ runtime (Windows only)
+
+- msvcp140.dll, msvcp140_1.dll, vcruntime140.dll and vcruntime140_1.dll, unmodified, from the redist folder of Visual Studio. Copyright (c) Microsoft Corporation. Distributed under the "Distributable Code" section of the Microsoft Software License Terms for Visual Studio: https://learn.microsoft.com/visualstudio/releases/2026/redistribution
+
 ## Packages in the app
 
 ### @huggingface/jinja 0.5.10
