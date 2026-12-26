@@ -1,0 +1,71 @@
+# TEMPORARY. Where must the Visual C++ files sit for the installed app to find them? Never merge.
+name: windows-fix
+on:
+  push:
+    branches: [test/windows-fix-2]
+permissions: { contents: read, actions: read }
+env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with: { name: installers-Windows, path: release/*.exe, compression-level: 0, retention-days: 7 }
+  fix:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: installers-Windows, path: setup }
+      - name: Test driver only, no browser download
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/drv" && cp -r verification/installers src "$RUNNER_TEMP/drv/" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/"
+          mkdir -p "$RUNNER_TEMP/drv/verification" && cp verification/pdf-import.mjs "$RUNNER_TEMP/drv/verification/" && mv "$RUNNER_TEMP/drv/installers" "$RUNNER_TEMP/drv/verification/installers"
+          cd "$RUNNER_TEMP/drv" && echo '{"type":"module"}' > package.json && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.55.0 --no-audit --no-fund
+      - name: Take away the Visual C++ files, as on a computer where nothing installed them
+        run: |
+          New-Item -ItemType Directory -Force keep | Out-Null
+          Get-ChildItem "$env:SystemRoot\System32\*" -Include msvcp140*.dll, vcruntime140*.dll, concrt140.dll | Where-Object Name -notmatch 'clr0400' | ForEach-Object {
+            Copy-Item $_.FullName keep
+            takeown /F $_.FullName | Out-Null; icacls $_.FullName /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $_.FullName "$($_.Name).away"
+            Write-Host "RESULT removed $($_.Name) $($_.VersionInfo.FileVersion)"
+          }
+      - name: Install
+        run: ./verification/installers/windows.ps1 -Setup (Get-ChildItem setup -Recurse -Filter *.exe).FullName -Name fix
+      - name: The four files in the installed app
+        run: |
+          $dir = Split-Path (Get-ChildItem (Split-Path $env:APP) -Recurse -Filter onnxruntime_binding.node | Select-Object -First 1 -ExpandProperty FullName)
+          "BINDING=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-ChildItem "$dir\*" -Include msvcp*.dll, vcruntime*.dll | ForEach-Object { $g = Get-AuthenticodeSignature $_.FullName; Write-Host "RESULT shipped $($_.Name) $($_.VersionInfo.FileVersion) $($g.Status) $($g.SignerCertificate.Subject)" }
+      - name: Use the installed app, Windows files missing
+        run: node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" $env:APP out fixed full
+      - name: The message, with the app's own copies taken away too
+        run: |
+          Remove-Item "$env:BINDING\msvcp*.dll", "$env:BINDING\vcruntime*.dll"
+          Remove-Item "$env:APPDATA\Script Glow\models\chatterbox-turbo\speed.json"
+          Remove-Item "$env:APPDATA\Script Glow\.cache" -Recurse -ErrorAction SilentlyContinue
+          Remove-Item "$env:APPDATA\Script Glow\data\projects" -Recurse -ErrorAction SilentlyContinue
+          $env:EXPECT_FAILURE = '1'
+          node "$env:RUNNER_TEMP/drv/verification/installers/drive.mjs" $env:APP out message full
+      - name: Pictures
+        if: always()
+        run: node verification/installers/pictures.mjs
