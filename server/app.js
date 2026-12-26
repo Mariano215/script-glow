@@ -14,6 +14,7 @@ import { ENGINES, TEXT_ENGINES, hostedText, hostedVoices } from './hosted.js';
 import { findFfmpeg, makeMp3 } from './video.js';
 import { MANIFEST, assetsReady, cacheIdentity, createDownloader, voiceList } from './kokoro/assets.js';
 import { WORKER_FILE, createKokoroClient } from './kokoro/client.js';
+import { CHATTERBOX_MANIFEST, CHATTERBOX_WORKER, localVoices } from './chatterbox/voices.js';
 
 // Set only inside the desktop app's main process, where the PDF worker runs as a utility process.
 const utilityProcess = process.versions.electron && process.type === 'browser' ? (await import('electron')).utilityProcess : null;
@@ -46,6 +47,7 @@ function localUrl(value) { try { const url = new URL(value); return url.protocol
 const RELEASE_GATE = JSON.parse(readFileSync(new URL('./kokoro/release-gate.json', import.meta.url), 'utf8'));
 export const kokoroOffered = (gate = RELEASE_GATE, env = process.env) => gate.misakiProvenanceCleared === true || env.SCRIPT_GLOW_EXPERIMENTAL_KOKORO === '1';
 const KOKORO_OFF = 'Built-in voices are not available in this version of Script Glow. Choose another voice engine in Settings.';
+const validVoice = name => /^[A-Za-z0-9_-]{1,100}$/.test(name);
 function string(value, max) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max; }
 
 // TTS requests stay short: long speeches are split at sentence boundaries (then
@@ -96,20 +98,52 @@ async function fetchBounded(url, options = {}, max = 25 * 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 
-export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = path.resolve(cacheDir) === path.join(HOME, '.cache') ? path.join(HOME, 'data', 'projects') : path.join(cacheDir, 'projects'), previewDir = path.join(HOME, 'data', 'voice-previews'), connections = DEFAULT_CONNECTIONS, connectionsFile = CONNECTIONS_FILE, secretsFile = SECRETS_FILE, serviceFetch = fetchBounded, firstRunScreen = false, modelsDir = path.join(HOME, 'models', 'kokoro-v1'), kokoro: { available: kokoroAvailable = kokoroOffered(), manifest: kokoroManifest = MANIFEST, fetch: kokoroFetch = fetch, workerFile = WORKER_FILE } = {} } = {}) {
+export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = path.resolve(cacheDir) === path.join(HOME, '.cache') ? path.join(HOME, 'data', 'projects') : path.join(cacheDir, 'projects'), previewDir = path.join(HOME, 'data', 'voice-previews'), connections = DEFAULT_CONNECTIONS, connectionsFile = CONNECTIONS_FILE, secretsFile = SECRETS_FILE, serviceFetch = fetchBounded, firstRunScreen = false, modelsDir = path.join(HOME, 'models', 'kokoro-v1'), kokoro: { available: kokoroAvailable = kokoroOffered(), manifest: kokoroManifest = MANIFEST, fetch: kokoroFetch = fetch, workerFile = WORKER_FILE } = {},
+  chatterboxDir = path.join(HOME, 'models', 'chatterbox-turbo'), voicesDir = path.join(previewDir, '..', 'voices'), chatterbox: { manifest: chatterboxManifest = CHATTERBOX_MANIFEST, fetch: chatterboxFetch = fetch, workerFile: chatterboxWorker = CHATTERBOX_WORKER, timeoutMs: chatterboxTimeout = 180000 } = {} } = {}) {
   const secrets = createSecrets(secretsFile);
   const hosted = hostedVoices({ serviceFetch, secrets }), hostedModels = hostedText({ serviceFetch, secrets });
   // The profile can be rewritten from the Settings screen, so every use reads it live.
   let profile = validateConnections(connections);
   const TTS_URL = () => profile.chatterbox.url, STT_URL = () => profile.whisperx.url;
-  const engine = () => profile.voice.engine, isHosted = () => !['chatterbox', 'kokoro'].includes(engine());
+  const engine = () => profile.voice.engine, isHosted = () => !['chatterbox', 'chatterbox-local', 'kokoro'].includes(engine());
+  const isLocalChatterbox = () => engine() === 'chatterbox-local';
   // Built-in voices: Kokoro on this computer's CPU. Its files are downloaded once into modelsDir.
   const kokoroFiles = createDownloader({ dir: modelsDir, manifest: kokoroManifest, fetchImpl: kokoroFetch });
   const kokoroVoice = createKokoroClient({ workerFile, args: [modelsDir] });
   const kokoroVoices = voiceList(kokoroManifest), kokoroKey = cacheIdentity(kokoroManifest);
   const kokoroReady = () => assetsReady(modelsDir, kokoroManifest);
-  // Kokoro reads at most 510 phonemes at once, so its lines go in shorter pieces than a server's.
-  const chunkLength = () => engine() === 'kokoro' ? 350 : 1000;
+  // Chatterbox inside the app: the same voices and names as a Chatterbox server, on this computer's CPU.
+  const chatterboxFiles = createDownloader({ dir: chatterboxDir, manifest: chatterboxManifest, fetchImpl: chatterboxFetch, label: 'Chatterbox' });
+  const chatterboxVoice = createKokoroClient({ workerFile: chatterboxWorker, args: [chatterboxDir], timeoutMs: chatterboxTimeout, label: 'Chatterbox' });
+  const chatterboxReady = () => assetsReady(chatterboxDir, chatterboxManifest);
+  const chatterboxModel = createHash('sha256').update(JSON.stringify(chatterboxManifest.files)).digest('hex');
+  const ownVoices = localVoices(voicesDir);
+  const chatterboxVoices = async () => {
+    const names = await ownVoices.list(), mine = profile.casting.preferredActorVoice;
+    // A voice recorded for a Chatterbox server has its private copy here, so it works at once.
+    return validVoice(mine) && !names.some(name => name.toLowerCase() === mine.toLowerCase()) && await hasPrivatePreview() ? [...names, mine] : names;
+  };
+  const chatterboxRecording = async name => {
+    if (!(await ownVoices.list()).includes(name)) await ownVoices.save(name, await readFile(previewFile));
+    return ownVoices.recording(name);
+  };
+  // How long this computer takes for one second of speech, measured once and kept with the model.
+  const speedFile = path.join(chatterboxDir, 'speed.json');
+  const readSpeed = async () => { try { const { ratio } = JSON.parse(await readFile(speedFile, 'utf8')); return Number.isFinite(ratio) && ratio > 0 ? ratio : null; } catch { return null; } };
+  let measuring = null;
+  async function measureSpeed() {
+    const voice = await ownVoices.recording((await ownVoices.list())[0]);
+    // The first line also loads the model, so only the second is timed.
+    await chatterboxVoice.speak(voice, 'Hello.');
+    const started = performance.now();
+    const pcm = await chatterboxVoice.speak(voice, 'Hello. This is how I sound when I read your scene with you.');
+    const ratio = (performance.now() - started) / 1000 / (pcm.length / 2 / SAMPLE_RATE);
+    await writeWhole(speedFile, JSON.stringify({ ratio }));
+  }
+  const chatterboxState = async () => ({ ...chatterboxFiles.state(), ready: await chatterboxReady(), speed: await readSpeed() });
+  // Kokoro reads at most 510 phonemes at once, and Chatterbox inside the app loses its way in long
+  // text, so their lines go in shorter pieces than a server's.
+  const chunkLength = () => engine() === 'kokoro' ? 350 : isLocalChatterbox() ? 300 : 1000;
   // One secret per launch. A page on another local port cannot read our responses, so it cannot
   // learn this, and without it no write is accepted from a browser.
   const session = randomUUID();
@@ -184,6 +218,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
     catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid connection settings.' }); }
     // Another engine now reads the lines, so the built-in voices worker gives its memory back.
     if (engine() !== 'kokoro') void kokoroVoice.stop();
+    if (!isLocalChatterbox()) void chatterboxVoice.stop();
     res.json({ ...profile, adapters: { chatterbox: 'named-voices', whisperx: 'multipart-transcribe', ollama: 'installed-models' } });
   });
   // A key goes in and never comes back out. The browser sees only whether one is set and a hint.
@@ -232,7 +267,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
     };
     const alive = async url => { await serviceFetch(`${url}/health`, { signal: AbortSignal.timeout(5000) }, 100000); return 'Answering.'; };
     // One card at a time when asked, so a check says something about the server next to it.
-    const checks = { names: () => tried.names.engine === 'ollama' ? probe('names', tried.ollama.url, namesModels) : probe('names', TEXT_ENGINES[tried.names.engine].label, () => hostedModels.check(tried.names.engine)), voice: () => tried.voice.engine === 'chatterbox' ? probe('voice', tried.chatterbox.url, list) : tried.voice.engine === 'kokoro' ? probe('voice', 'Built-in voices', async () => { if (!kokoroAvailable) throw new Error(KOKORO_OFF); if (!await kokoroReady()) throw new Error('Not downloaded yet. Choose Download in Settings.'); return `Ready. ${kokoroVoices.length} voices on this computer.`; }) : probe('voice', ENGINES[tried.voice.engine].label, () => hosted.check(tried.voice.engine)), chatterbox: () => probe('chatterbox', tried.chatterbox.url, list), ollama: () => probe('ollama', tried.ollama.url, models), whisperx: () => probe('whisperx', tried.whisperx.url, alive) };
+    const checks = { names: () => tried.names.engine === 'ollama' ? probe('names', tried.ollama.url, namesModels) : probe('names', TEXT_ENGINES[tried.names.engine].label, () => hostedModels.check(tried.names.engine)), voice: () => tried.voice.engine === 'chatterbox' ? probe('voice', tried.chatterbox.url, list) : tried.voice.engine === 'chatterbox-local' ? probe('voice', 'Chatterbox on this computer', async () => { if (!await chatterboxReady()) throw new Error('Not downloaded yet. Choose Download in Settings.'); return `Ready. ${(await chatterboxVoices()).length} voices on this computer.`; }) : tried.voice.engine === 'kokoro' ? probe('voice', 'Built-in voices', async () => { if (!kokoroAvailable) throw new Error(KOKORO_OFF); if (!await kokoroReady()) throw new Error('Not downloaded yet. Choose Download in Settings.'); return `Ready. ${kokoroVoices.length} voices on this computer.`; }) : probe('voice', ENGINES[tried.voice.engine].label, () => hosted.check(tried.voice.engine)), chatterbox: () => probe('chatterbox', tried.chatterbox.url, list), ollama: () => probe('ollama', tried.ollama.url, models), whisperx: () => probe('whisperx', tried.whisperx.url, alive) };
     const only = typeof requested === 'string' ? requested : '';
     if (only && !Object.hasOwn(checks, only)) return res.status(400).json({ error: 'There is no such service to check.' });
     res.json({ results: await Promise.all((only ? [only] : Object.keys(checks).filter(name => name !== 'voice' && name !== 'names')).map(name => checks[name]())) });
@@ -294,6 +329,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
       if (!kokoroAvailable) throw fail(KOKORO_OFF, 503);
       return { voices: kokoroVoices.map(item => item.id), details: Object.fromEntries(kokoroVoices.map(({ id, ...rest }) => [id, rest])) };
     }
+    if (isLocalChatterbox()) return { voices: await chatterboxVoices(), details: {} };
     if (isHosted()) { const list = await hosted.voices(engine()); return { voices: list.map(item => item.id), details: Object.fromEntries(list.map(({ id, ...rest }) => [id, rest])) }; }
     let values;
     try { values = JSON.parse((await serviceFetch(`${TTS_URL()}/v1/voices`, { headers: await voiceAuth(), signal: AbortSignal.timeout(5000) }, 100000)).toString()); }
@@ -307,43 +343,48 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
     // A hosted engine is not pinged on every poll: having a key is what "ready" means there.
     // Built-in voices count as ready while they download: a render waits for the files.
     const kokoroTts = async () => ({ ok: kokoroAvailable && (await kokoroReady() || kokoroFiles.state().status === 'downloading'), engine: 'kokoro' });
-    const [tts, stt] = await Promise.all([engine() === 'kokoro' ? kokoroTts() : isHosted() ? secrets.get(engine()).then(key => ({ ok: !!key, engine: engine() })) : check(TTS_URL()), check(STT_URL())]);
+    const chatterboxTts = async () => ({ ok: await chatterboxReady() || chatterboxFiles.state().status === 'downloading', engine: 'chatterbox-local' });
+    const [tts, stt] = await Promise.all([engine() === 'kokoro' ? kokoroTts() : isLocalChatterbox() ? chatterboxTts() : isHosted() ? secrets.get(engine()).then(key => ({ ok: !!key, engine: engine() })) : check(TTS_URL()), check(STT_URL())]);
     res.json({ tts, stt });
   });
   app.get('/api/voices', async (req, res) => res.json({ engine: engine(), ...await getVoices() }));
   // A hosted voice has no sample on disk, so one short line is made and cached. It is paid for once
   // per voice. It is a GET that spends money, so it asks for this launch's secret like a write does.
-  // Your own voice: sent to Chatterbox as a reference recording, kept here as your private sample,
-  // and chosen for your role. Another voice with the same name is never replaced.
+  // Your own voice: sent to the Chatterbox server as a reference recording, or only kept here when
+  // Chatterbox runs inside the app. It is also your private sample, and chosen for your role. Another voice with the same name is never replaced.
   app.post('/api/voices/mine', express.raw({ type: 'audio/wav', limit: '10mb' }), async (req, res) => {
     if (draining || queue.length > 0 || castingAI.busy) throw fail('Audio is being made right now. Wait for it to finish, then save your voice.', 409);
     const name = String(req.query.name ?? '');
-    if (!/^[A-Za-z0-9_-]{1,100}$/.test(name) || name === 'default') throw fail('Name your voice with letters, numbers, - and _ only, for example MyVoice.');
+    if (!validVoice(name) || name === 'default') throw fail('Name your voice with letters, numbers, - and _ only, for example MyVoice.');
     let pcm;
     try { pcm = decodeWav(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)); } catch { throw fail('That recording could not be read. Record again, or choose a WAV file.'); }
     const seconds = pcm.length / 2 / SAMPLE_RATE;
     if (seconds < 5 || seconds > 30) throw fail(`Your voice needs 5 to 30 seconds of speech. This recording is ${seconds.toFixed(1)} seconds.`);
+    const local = isLocalChatterbox();
     let existing = [];
-    try { existing = JSON.parse((await serviceFetch(`${TTS_URL()}/v1/voices`, { headers: await voiceAuth(), signal: AbortSignal.timeout(5000) }, 100000)).toString()).voices ?? []; }
+    if (local) existing = await chatterboxVoices();
+    else try { existing = JSON.parse((await serviceFetch(`${TTS_URL()}/v1/voices`, { headers: await voiceAuth(), signal: AbortSignal.timeout(5000) }, 100000)).toString()).voices ?? []; }
     catch (error) { throw fail(voiceRefused(error) ? VOICE_TOKEN_HELP : 'Chatterbox cannot be reached, so your voice cannot be added. Check its address in Settings.', 503); }
     // Windows and macOS file names ignore case, so "stock-mica" would replace Stock-Mica.wav.
     const same = value => String(value).toLowerCase() === name.toLowerCase();
     if (existing.some(same) && !same(profile.casting.preferredActorVoice)) throw fail(`Chatterbox already has a voice named ${name}. Choose another name.`, 409);
     const wav = encodeWav(pcm);
-    try { await serviceFetch(`${TTS_URL()}/v1/voices/${name}?replace=true`, { method: 'PUT', headers: { 'Content-Type': 'audio/wav', ...await voiceAuth() }, body: wav, signal: AbortSignal.timeout(30000) }, 100000); }
+    if (!local) try { await serviceFetch(`${TTS_URL()}/v1/voices/${name}?replace=true`, { method: 'PUT', headers: { 'Content-Type': 'audio/wav', ...await voiceAuth() }, body: wav, signal: AbortSignal.timeout(30000) }, 100000); }
     catch (error) {
       const status = /HTTP (\d{3})/.exec(error?.message ?? '')?.[1];
       throw fail(status === '401' ? VOICE_TOKEN_HELP : status === '404' || status === '405' ? 'This Chatterbox server is too old to accept a voice. Update voice-server/server.py on that machine and restart it.' : status === '403' ? 'This Chatterbox server has new voices turned off (VOICE_UPLOADS=off).' : 'Chatterbox did not accept the recording. Try again.', 502);
     }
     await writeWhole(previewFile, wav, 0o600);
+    // Kept under its own name too, so Chatterbox on this computer can use every voice recorded here.
+    await ownVoices.save(name, wav);
     if (profile.casting.preferredActorVoice !== name) profile = await saveConnections(connectionsFile, { ...profile, casting: { ...profile.casting, preferredActorVoice: name } });
-    console.log(`Your voice was sent to Chatterbox as ${name}.`);
+    console.log(local ? `Your voice was saved on this computer as ${name}.` : `Your voice was sent to Chatterbox as ${name}.`);
     res.json({ voice: name, seconds: Math.round(seconds * 10) / 10, previewUrl: '/private-voice-preview.wav' });
   });
   app.get('/api/voices/preview', async (req, res) => {
     if (req.query.session !== session) throw fail('This page is out of date. Reload Script Glow and try again.', 403);
     const voice = String(req.query.voice ?? '');
-    if (engine() === 'chatterbox' || !(await getVoices()).voices.includes(voice)) throw fail('There is no such voice to preview.', 404);
+    if (engine() === 'chatterbox' || isLocalChatterbox() || !(await getVoices()).voices.includes(voice)) throw fail('There is no such voice to preview.', 404);
     res.setHeader('Cache-Control', 'no-store');
     res.type('audio/wav').send(encodeWav(await lineAudio('Hello. This is how I sound when I read your scene with you.', voice)));
   });
@@ -423,7 +464,8 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
   }
   async function lineAudio(text, voice) {
     const model = profile.voice.model || ENGINES[engine()]?.model || '';
-    const identity = engine() === 'kokoro' ? { version: 4, engine: 'kokoro', ...kokoroKey, text, voice } : isHosted() ? { version: 3, engine: engine(), model, text, voice } : { version: 2, namespace: profile.chatterbox.cacheNamespace, url: TTS_URL(), text, voice, ...(voice === profile.casting.preferredActorVoice && await sampleStamp() ? { sample: await sampleStamp() } : {}) };
+    const recording = isLocalChatterbox() ? await chatterboxRecording(voice) : null;
+    const identity = recording ? { version: 5, engine: 'chatterbox-local', model: chatterboxModel, text, voice: recording.key } : engine() === 'kokoro' ? { version: 4, engine: 'kokoro', ...kokoroKey, text, voice } : isHosted() ? { version: 3, engine: engine(), model, text, voice } : { version: 2, namespace: profile.chatterbox.cacheNamespace, url: TTS_URL(), text, voice, ...(voice === profile.casting.preferredActorVoice && await sampleStamp() ? { sample: await sampleStamp() } : {}) };
     const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     const filename = path.join(cacheDir, 'lines', `${key}.wav`);
     try { return decodeWav(await readFile(filename)); } catch { /* Missing or corrupt cache: regenerate. */ }
@@ -433,7 +475,13 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
       await kokoroFiles.settled();
       if (!await kokoroReady()) throw fail('Built-in voices are not downloaded. Download them in Settings, under Who reads the other parts.', 503);
     }
-    const pcm = engine() === 'kokoro'
+    if (recording) {
+      await chatterboxFiles.settled();
+      if (!await chatterboxReady()) throw fail('Chatterbox is not downloaded. Download it in Settings, under Who reads the other parts.', 503);
+    }
+    const pcm = recording
+      ? decodeWav(encodeWav(await chatterboxVoice.speak(recording, text).catch(error => { throw error.status === 504 ? fail(`${error.message} If this computer is too slow, a paid voice service in Settings is faster.`, 504) : error; })))
+      : engine() === 'kokoro'
       ? decodeWav(encodeWav(await kokoroVoice.speak(voice.slice('kokoro:'.length), text)))
       : isHosted()
       ? decodeWav(encodeWav(await hosted.speak(engine(), model, voice, text)))
@@ -598,6 +646,21 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
       res.json({ ...kokoroFiles.state(), ready: await kokoroReady() });
     });
   }
+  // Chatterbox inside the app: the same three, and a speed check that times one line.
+  app.get('/api/chatterbox', async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await chatterboxState()); });
+  app.post('/api/chatterbox/download', async (req, res) => { void chatterboxFiles.start(); res.status(202).json(await chatterboxState()); });
+  app.post('/api/chatterbox/speed', async (req, res) => {
+    if (draining || queue.length > 0) throw fail('Audio is being made right now. Wait for it to finish, then check the speed.', 409);
+    if (!await chatterboxReady()) throw fail('Chatterbox is not downloaded yet.', 409);
+    await (measuring ??= measureSpeed().finally(() => { measuring = null; }));
+    res.json(await chatterboxState());
+  });
+  app.delete('/api/chatterbox', async (req, res) => {
+    if (draining || queue.length > 0 || measuring) throw fail('Chatterbox is in use right now. Wait for it to finish, then remove it.', 409);
+    await chatterboxVoice.stop();
+    await chatterboxFiles.remove();
+    res.json(await chatterboxState());
+  });
   app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
   app.use(express.static(path.join(ROOT, 'dist')));
   app.use((error, req, res, next) => {

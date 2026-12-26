@@ -36,7 +36,7 @@ test('sharp is the empty stub in stubs/sharp', () => {
 // "allowScripts" block in package.json denies that script, but a node_modules installed before it
 // keeps what it already downloaded, and desktop/builder.cjs packs what it finds.
 test('no onnxruntime GPU provider that an install script fetched is left in node_modules', () => {
-  const runtimes = new URL('../node_modules/onnxruntime-node/bin/napi-v3/', import.meta.url);
+  const runtimes = new URL('../node_modules/onnxruntime-node/bin/napi-v6/', import.meta.url);
   const found = [];
   if (existsSync(runtimes))
     for (const platform of readdirSync(runtimes))
@@ -72,7 +72,7 @@ test('packages the build leaves out are not listed, and a package with no licens
   const notices = readFileSync(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8');
   assert.ok(!notices.includes('### onnxruntime-web '), 'onnxruntime-web does not ship');
   const ort = notices.slice(notices.indexOf('### onnxruntime-node '), notices.indexOf('###', notices.indexOf('### onnxruntime-node ') + 3));
-  for (const part of ['Copyright (c) Microsoft Corporation', 'Permission is hereby granted, free of charge', 'THE SOFTWARE IS PROVIDED "AS IS"', 'onnxruntime-1.21.0-ThirdPartyNotices.txt'])
+  for (const part of ['Copyright (c) Microsoft Corporation', 'Permission is hereby granted, free of charge', 'THE SOFTWARE IS PROVIDED "AS IS"', 'onnxruntime-1.23.2-ThirdPartyNotices.txt'])
     assert.ok(ort.includes(part), part);
-  assert.match(readFileSync(new URL('../licenses/onnxruntime-1.21.0-ThirdPartyNotices.txt', import.meta.url), 'utf8'), /^THIRD PARTY SOFTWARE NOTICES AND INFORMATION/);
+  assert.match(readFileSync(new URL('../licenses/onnxruntime-1.23.2-ThirdPartyNotices.txt', import.meta.url), 'utf8'), /^THIRD PARTY SOFTWARE NOTICES AND INFORMATION/);
 });

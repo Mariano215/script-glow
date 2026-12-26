@@ -37,7 +37,7 @@ Every field is described in the [README](../README.md#configure).
 
 ## Your own voice
 
-**Settings > Your voice > Record my voice** records about 20 seconds, sends the recording to your Chatterbox server with `PUT /v1/voices/<name>`, keeps a private copy in `data/voice-previews/actor-preview.wav`, and sets `casting.preferredActorVoice`. Lines made with an earlier recording are made again, because the cache key includes the recording's date.
+**Settings > Your voice > Record my voice** records about 20 seconds, sends the recording to your Chatterbox server with `PUT /v1/voices/<name>` (not with **Chatterbox on this computer**, where it stays here), keeps private copies in `data/voice-previews/actor-preview.wav` and `data/voices/<name>.wav`, and sets `casting.preferredActorVoice`. Lines made with an earlier recording are made again, because the cache key includes the recording's date.
 
 To do it by hand, save a WAV as `voices/<Name>.wav` on the voice server, put `<Name>` in `casting.preferredActorVoice`, and optionally copy the same WAV to `data/voice-previews/actor-preview.wav`.
 

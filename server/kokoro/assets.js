@@ -82,13 +82,15 @@ export function voiceList(manifest) {
     .map(name => ({ id: `kokoro:${name}`, label: name[3].toUpperCase() + name.slice(4), gender: name[1] === 'f' ? 'female' : 'male', accent: name[0] === 'a' ? 'US' : 'UK' }));
 }
 
-const said = error => error.code === 'ENOSPC' ? 'There is not enough free disk space for the built-in voices. Free some space, then press Try again.'
+const said = (error, label) => error.code === 'ENOSPC' ? `There is not enough free disk space for ${label}. Free some space, then press Try again.`
   : error.damaged ? 'A downloaded file was damaged on the way. Press Try again.'
-  : error.badPath ? 'One of the built-in voice files has an invalid name and cannot be downloaded.'
+  : error.badPath ? `One of the files for ${label} has an invalid name and cannot be downloaded.`
   : 'The download stopped. Check this computer\'s internet connection, then press Try again.';
 
+// Also downloads Chatterbox (server/chatterbox/manifest.json). Its files come from a server with
+// folders, so that manifest says "folders": true and each path is asked for as it is.
 // openFile is there for the tests, which stand in a full disk.
-export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = open }) {
+export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = open, label = 'the built-in voices' }) {
   const total = manifest.files.reduce((sum, file) => sum + file.size, 0);
   let state = { status: 'idle', received: 0, total, error: '' };
   let running = null, removing = null, record = {};
@@ -107,7 +109,7 @@ export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = 
       const quiet = new AbortController();
       let timer = setTimeout(() => quiet.abort(), 30000);
       try {
-        const response = await fetchImpl(`${manifest.base}/${assetName(file.path)}`, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: quiet.signal });
+        const response = await fetchImpl(`${manifest.base}/${manifest.folders ? file.path : assetName(file.path)}`, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: quiet.signal });
         if (response.status !== 200 && response.status !== 206) throw new Error(`HTTP ${response.status}`);
         // The server ignored the range and sent the whole file, so the part is started again.
         if (have && response.status === 200) { await unlink(part); state.received -= have; have = 0; hash = createHash('sha256'); }
@@ -145,7 +147,7 @@ export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = 
           await removing?.catch(() => {});
           record = await readRecord(dir);
           try { for (const file of manifest.files) await fetchOne(file); state.status = 'ready'; }
-          catch (error) { state = { ...state, status: 'error', error: said(error) }; }
+          catch (error) { state = { ...state, status: 'error', error: said(error, label) }; }
           try { await writeRecord(dir, record); } catch { /* the next check hashes again */ }
         })().finally(() => { running = null; });
       }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Free voices with no setup, and they can copy yours.** Chatterbox now runs inside the app on Mac, Windows and Linux: no Python, Docker, server, key or graphics card. Choose **Free voices on this computer** on the welcome screen. It downloads about 725 MB once, and a broken download resumes. It has 16 free voices, and **Record my voice** adds yours, which stays on this computer. If you already chose another voice engine, nothing changes until you switch.
+- **Know what to expect of your computer.** When the voices are ready, the app times one line and says how long a minute of speech takes. On a slow computer it offers to make the whole scene before you rehearse.
+- The Chatterbox card in Settings is now called **Chatterbox server**. It works as before.
 - **Phone app: your lines are highlighted again, in colors you pick.** A gear on the home screen opens Settings for every project on the phone: colors for your lines and for the line playing now, text size, light or dark, stage directions on or off, keep the screen on, a countdown before Play, a saved rehearsal setup for new projects, and how much space each project uses.
 
 ## 0.5.1 (2026-09-27)

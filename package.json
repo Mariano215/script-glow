@@ -20,11 +20,11 @@
     "notices": "node scripts/third-party-notices.mjs"
   },
   "dependencies": {
-    "@huggingface/transformers": "3.8.1",
+    "@huggingface/transformers": "4.3.2",
     "electron-updater": "^6.8.9",
     "express": "^5.1.0",
     "number-to-words": "1.2.4",
-    "onnxruntime-node": "1.21.0",
+    "onnxruntime-node": "1.23.2",
     "pdfjs-dist": "5.4.296"
   },
   "devDependencies": {
@@ -40,10 +40,11 @@
     "electron-winstaller@5.4.0": false,
     "esbuild@0.28.2": false,
     "fsevents@2.3.3": false,
-    "onnxruntime-node@1.21.0": false,
+    "onnxruntime-node@1.23.2": false,
     "protobufjs@7.6.6": false
   },
   "overrides": {
+    "onnxruntime-node": "$onnxruntime-node",
     "sharp": "file:./stubs/sharp"
   }
 }
