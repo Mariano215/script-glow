@@ -11,16 +11,75 @@ Script Glow renders two tracks for any scene or the full script:
 
 By default everything runs on your own machine, and scripts and audio are not sent anywhere. The free voices need no graphics card. If your computer is too slow for them, you can pick a hosted voice engine (OpenAI, Google Gemini or ElevenLabs) in **Settings** instead. Then the lines you voice are sent to that company, which charges for them.
 
+**[Install Script Glow on Windows, Mac or Linux](#install)**: one download, no terminal. You can also [have an AI assistant help you install it](#install-with-help-from-an-ai-assistant).
+
 <p align="center"><img src="docs/media/readme-demo.gif" alt="Switching from the full-cast track to the practice track, where the actor's own lines fall silent" width="760"></p>
 
 <p align="center"><img src="docs/media/readme-selftape.gif" alt="Recording a self-tape: the actor on camera, the REC light on, and her lines beside the camera" width="720"></p>
 
 <p align="center">
   <a href="https://youtu.be/FQ2KYPoK9kY"><img src="https://img.youtube.com/vi/FQ2KYPoK9kY/maxresdefault.jpg" alt="Watch the Script Glow walkthrough on YouTube" width="380"></a>
-  <a href="https://youtu.be/4fZuSvrw_ZE"><img src="https://img.youtube.com/vi/4fZuSvrw_ZE/maxresdefault.jpg" alt="Watch how to install Script Glow with Docker on YouTube" width="380"></a>
 </p>
 
-<p align="center"><strong><a href="https://youtu.be/FQ2KYPoK9kY">Watch the walkthrough</a></strong> · <strong><a href="https://youtu.be/4fZuSvrw_ZE">Install with Docker</a></strong> · Older: <a href="https://youtu.be/z8HUXr_tyC0">0.2.0 walkthrough</a> · <a href="https://youtu.be/aoRAlPY04Is">0.1.0 walkthrough</a></p>
+<p align="center"><strong><a href="https://youtu.be/FQ2KYPoK9kY">Watch the walkthrough</a></strong> · Older: <a href="https://youtu.be/z8HUXr_tyC0">0.2.0 walkthrough</a> · <a href="https://youtu.be/aoRAlPY04Is">0.1.0 walkthrough</a></p>
+
+## Install
+
+Script Glow is an ordinary app: download one file and open it. You do not need Node.js, Docker, Git or a terminal.
+
+**[Go to the download page](https://github.com/Mariano215/script-glow/releases/latest)**, open **Assets**, and pick the one file for your computer:
+
+| Your computer | File name ends in | Then |
+| --- | --- | --- |
+| Windows 10 or 11 | `.exe` | Open the file. The app installs and starts by itself. |
+| Mac with an M1 chip or newer | `-arm64.dmg` | Open the file, drag Script Glow onto Applications, then open it from Applications. |
+| Mac with an Intel processor | `-x64.dmg` | The same as above. |
+| Linux, Intel or AMD | `-x86_64.AppImage` | Allow it to run (`chmod +x`, or **Properties > Permissions**), then open it. |
+| Linux, ARM | `-arm64.AppImage` | The same as above. |
+
+Not sure which Mac you have? Choose **Apple menu > About This Mac**. It says **Chip** on a Mac with an M1 or newer, and **Processor** on an Intel Mac. Ignore the other files on the page; the app uses them to update itself.
+
+Then follow the welcome screen. It asks who should read the other parts:
+
+- **Free voices on this computer** need no account. They download about 725 MB once and use up to 2.5 GB of memory while they make audio, so a computer with 8 GB or more is best.
+- **A paid voice service** (OpenAI, Google Gemini or ElevenLabs) works on any laptop. You need an API key from that service.
+- **Skip for now** lets you look around first.
+
+> **Version 0.5.1 and older** do not have the free voices inside the app. Choose a paid voice service, your own voice server, or **Skip for now**. On Linux they also need the `fuse2` package (Arch and Omarchy: `sudo pacman -S fuse2`).
+
+### Install with help from an AI assistant
+
+Copy this into the assistant you use, such as Claude, ChatGPT or Gemini. It works whether the assistant can run commands on your computer or only talk you through the steps.
+
+```text
+Please help me install Script Glow, a free desktop app for actors. I am not technical.
+
+Read these instructions first, if you can open links:
+https://raw.githubusercontent.com/Mariano215/script-glow/main/docs/install-with-ai.md
+
+If you cannot open links, follow these rules:
+- Use only the official download page: https://github.com/Mariano215/script-glow/releases/latest
+- Install the ready-made app. Do not use Node.js, Git, Docker or the source code.
+- Find out which computer I have, then pick one file by the end of its name: Windows ".exe", Mac with an M1 chip or newer "-arm64.dmg", Mac with an Intel processor "-x64.dmg", Linux on Intel or AMD "-x86_64.AppImage", Linux on ARM "-arm64.AppImage".
+- If you can run commands on my computer, tell me what you will do, then do it. If you cannot, give me one step at a time and wait for my answer.
+- Never turn off a security feature. If you are not sure about something, say so instead of guessing.
+- You are done when I see the "Welcome to Script Glow" screen. Then help me choose a voice.
+```
+
+The instructions it reads are in [docs/install-with-ai.md](docs/install-with-ai.md).
+
+### If something gets in the way
+
+- **Windows says "Windows protected your PC".** Windows shows this for apps few people have downloaded yet. Choose **More info**, check that the publisher is **Mariano Mattei**, then choose **Run anyway**. If the publisher is anything else, stop and download the file again from the page above.
+- **A Mac asks whether to open an app downloaded from the internet.** Choose **Open**. The Mac files are signed and notarized. If a Mac says the app is damaged or cannot be checked, download it again from the page above.
+- **Nothing happens on Linux.** Run the file from a terminal to see why. "AppImages require FUSE to run" means it is version 0.5.1 or older: install `fuse2`, as above. AppImages are never signed.
+- **Still stuck?** [Open an issue](https://github.com/Mariano215/script-glow/issues/new) with your computer, the file you downloaded and the words on the screen.
+
+### Good to know
+
+- The app updates itself. A new version is downloaded in the background and installed when you quit.
+- Your projects and settings stay in your user folder: `~/Library/Application Support/Script Glow` on a Mac, `%APPDATA%\Script Glow` on Windows, `~/.config/Script Glow` on Linux. The key file for paid voice services stays in your user settings folder, the same one `npm start` uses: `~/.config/script-glow` on a Mac and on Linux, `%APPDATA%\script-glow` on Windows.
+- Optional extras: [Ollama](https://ollama.com) or a hosted AI key suggests voice types from character names, a WhisperX server powers **Check what I said**, and [FFmpeg](https://ffmpeg.org) makes faster, exact trims for self-tapes. See [Optional services](#optional-services).
 
 ## Features
 
@@ -36,45 +95,32 @@ By default everything runs on your own machine, and scripts and audio are not se
 - **Downloads**: full-cast and practice WAV files.
 - **In-app guide**: press **? Help** in the top bar, or the small **i** beside any screen heading to open the guide at that section. **Ask for help on GitHub** opens an issue with your version and browser already filled in.
 
-## Requirements
+## Set up voices
 
-| Component | Required | Purpose |
-| --- | --- | --- |
-| [Node.js](https://nodejs.org) 24+ | Yes | Runs the app and API |
-| Chatterbox on this computer, a voice server, or a hosted voice key | Yes, for audio | Reads the script aloud. Chatterbox on this computer needs nothing else: it runs inside the app on the CPU, downloads about 725 MB once, and uses about 3 GB of memory while it makes audio. Or use the included [voice server](voice-server/README.md) (Chatterbox, Python 3.12, NVIDIA GPU recommended), or any server with `GET /health`, `GET /v1/voices`, and `POST /v1/tts` (`{ "text", "voice" }` in, WAV out). **Record my voice** also needs `PUT /v1/voices/<name>`. Or skip the server and use an OpenAI, Google Gemini or ElevenLabs API key. |
-| [Ollama](https://ollama.com) or a hosted AI key | Optional | AI voice-type suggestions from character names. Ollama needs an installed model; OpenAI, Claude, Gemini, Grok or OpenRouter need a key. |
-| WhisperX server | Optional | **Check what I said** compares your spoken line with the script. Also used by the health check and the verification scripts. Any server with `POST /v1/audio/transcriptions` (multipart `file`, `model`, `language`; `{ "text" }` out) works. |
-| [FFmpeg](https://ffmpeg.org) | Optional | Faster, exact trim-to-MP4 for self-tapes. Put `ffmpeg` on the PATH or set `SCRIPT_GLOW_FFMPEG` to the program. Without it, Chrome and Edge make the MP4 by playing the take once. `SCRIPT_GLOW_FFMPEG` must point at the program itself, not a `.cmd` or `.bat` file. |
+Pick one:
 
-The tests run on Windows, Linux and macOS on every push. The app and the browser checks are used daily on Windows.
+- **Chatterbox on this computer (free, private, no setup, can copy your own voice).** Choose **Free voices on this computer** on the welcome screen, or **Chatterbox on this computer** in Settings. The voice model, about 725 MB, downloads once from Hugging Face into your user folder and is checked before use. A broken download resumes when you press **Try again**. You get 16 free voices, and **Record my voice** adds yours. When it is ready, the app times one line and tells you what to expect. On a slow computer, press **Make audio** before you rehearse.
+- **Built-in voices (free, private, any laptop, no setup).** Choose **Smaller free voices on this computer** on the welcome screen, or **Built-in voices** under **Who reads the other parts** in Settings. The voice files, about 360 MB, download once into your user folder and are checked before use; a broken download resumes when you press **Try again**. There are 28 English voices, US and UK. They cannot sound like you: **Record my voice** needs Chatterbox. Hidden until the Misaki word-list provenance question is settled ([hexgrad/misaki#107](https://github.com/hexgrad/misaki/issues/107)); until then, set `SCRIPT_GLOW_EXPERIMENTAL_KOKORO=1` to turn them on for development.
+- **A Chatterbox server (free, private, best with an NVIDIA GPU).** Follow [voice-server/README.md](voice-server/README.md) to install the voice server and the free stock voices. Start it before Script Glow. On a Mac it runs on the CPU, which works but is slow. Or use any server with `GET /health`, `GET /v1/voices`, and `POST /v1/tts` (`{ "text", "voice" }` in, WAV out). **Record my voice** also needs `PUT /v1/voices/<name>`.
+- **Hosted (paid, any laptop).** Start Script Glow, open **Settings**, choose ElevenLabs, OpenAI or Google Gemini under **Who reads the other parts**, press **Add key** under **Keys for paid services**, paste your API key and press **Save key**. Then press **Test the key**, and **Save changes**. Each line is voiced once and kept, so rehearsing the same scene again costs nothing.
 
-Browsers: current Chrome and Edge do everything. Firefox and Safari rehearse and record takes (Firefox records WebM, Safari records MP4); to trim a take into an MP4 there, install FFmpeg.
+## Other ways to install
 
-## Install
-
-### Download (Mac, Windows and Linux)
-
-Download Script Glow for your computer from the [latest release](https://github.com/Mariano215/script-glow/releases/latest):
-
-- Mac with Apple silicon (M1 or later): the `.dmg` whose name ends in `-arm64.dmg`.
-- Mac with an Intel processor: the `.dmg` whose name ends in `-x64.dmg`.
-- Windows: the `.exe`.
-- Linux on an Intel or AMD machine: the `.AppImage` whose name ends in `-x86_64.AppImage`.
-- Linux on an ARM machine: the `.AppImage` whose name ends in `-arm64.AppImage`.
-
-The Mac files are signed and notarized. The Windows installer is signed as Mariano Mattei. Windows can still show a blue **Windows protected your PC** message, because it does that for apps few people have downloaded yet: choose **More info**, check that the publisher is Mariano Mattei, then choose **Run anyway**. AppImages are never signed: run `chmod +x` on the file before you start it. Script Glow 0.5.1 and older also need the `fuse2` package on Linux (Arch and Omarchy: `sudo pacman -S fuse2`); later versions do not.
-
-Open it and follow the welcome screen. You do not need Node or a terminal.
-
-The app keeps your projects and settings in your user folder: `~/Library/Application Support/Script Glow` on a Mac, `%APPDATA%\Script Glow` on Windows, `~/.config/Script Glow` on Linux. The key file for paid voice services stays in your user settings folder, the same one `npm start` uses: `~/.config/script-glow` on a Mac and on Linux, `%APPDATA%\script-glow` on Windows.
+Most people should use the [download](#install) above. These are for developers, and for people who already run Docker.
 
 ### From source
+
+Needs [Node.js](https://nodejs.org) 24 or newer and Git.
 
 ```sh
 git clone https://github.com/Mariano215/script-glow.git
 cd script-glow
 npm install
 ```
+
+Then start it as described under [Run](#run). In a browser, current Chrome and Edge do everything. Firefox and Safari rehearse and record takes (Firefox records WebM, Safari records MP4); to trim a take into an MP4 there, install FFmpeg.
+
+The tests run on Windows, Linux and macOS on every push. The app and the browser checks are used daily on Windows.
 
 ### Run with Docker
 
@@ -118,14 +164,13 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
 
 Docker only publishes the app to this computer (`127.0.0.1:3001`). The voice, Whisper and Ollama servers are not reachable from outside.
 
-## Set up voices
+## Optional services
 
-Pick one:
-
-- **Chatterbox on this computer (free, private, no setup, can copy your own voice).** Choose **Free voices on this computer** on the welcome screen, or **Chatterbox on this computer** in Settings. The voice model, about 725 MB, downloads once from Hugging Face into your user folder and is checked before use. A broken download resumes when you press **Try again**. You get 16 free voices, and **Record my voice** adds yours. When it is ready, the app times one line and tells you what to expect. On a slow computer, press **Make audio** before you rehearse.
-- **Built-in voices (free, private, any laptop, no setup).** Choose **Smaller free voices on this computer** on the welcome screen, or **Built-in voices** under **Who reads the other parts** in Settings. The voice files, about 360 MB, download once into your user folder and are checked before use; a broken download resumes when you press **Try again**. There are 28 English voices, US and UK. They cannot sound like you: **Record my voice** needs Chatterbox. Hidden until the Misaki word-list provenance question is settled ([hexgrad/misaki#107](https://github.com/hexgrad/misaki/issues/107)); until then, set `SCRIPT_GLOW_EXPERIMENTAL_KOKORO=1` to turn them on for development.
-- **A Chatterbox server (free, private, best with an NVIDIA GPU).** Follow [voice-server/README.md](voice-server/README.md) to install the voice server and the free stock voices. Start it before Script Glow. On a Mac it runs on the CPU, which works but is slow.
-- **Hosted (paid, any laptop).** Start Script Glow, open **Settings**, choose ElevenLabs, OpenAI or Google Gemini under **Who reads the other parts**, press **Add key** under **Keys for paid services**, paste your API key and press **Save key**. Then press **Test the key**, and **Save changes**. Each line is voiced once and kept, so rehearsing the same scene again costs nothing.
+| Component | Purpose |
+| --- | --- |
+| [Ollama](https://ollama.com) or a hosted AI key | AI voice-type suggestions from character names. Ollama needs an installed model; OpenAI, Claude, Gemini, Grok or OpenRouter need a key. |
+| WhisperX server | **Check what I said** compares your spoken line with the script. Also used by the health check and the verification scripts. Any server with `POST /v1/audio/transcriptions` (multipart `file`, `model`, `language`; `{ "text" }` out) works. |
+| [FFmpeg](https://ffmpeg.org) | Faster, exact trim-to-MP4 for self-tapes. Put `ffmpeg` on the PATH or set `SCRIPT_GLOW_FFMPEG` to the program. Without it, Chrome and Edge make the MP4 by playing the take once. `SCRIPT_GLOW_FFMPEG` must point at the program itself, not a `.cmd` or `.bat` file. |
 
 ## Configure
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import os from 'node:os';
 import { mkdir, readFile, writeFile, readdir, stat, unlink, open, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,18 @@ function localUrl(value) { try { const url = new URL(value); return url.protocol
 const RELEASE_GATE = JSON.parse(readFileSync(new URL('./kokoro/release-gate.json', import.meta.url), 'utf8'));
 export const kokoroOffered = (gate = RELEASE_GATE, env = process.env) => gate.misakiProvenanceCleared === true || env.SCRIPT_GLOW_EXPERIMENTAL_KOKORO === '1';
 const KOKORO_OFF = 'Built-in voices are not available in this version of Script Glow. Choose another voice engine in Settings.';
+// Measured 2026-12-27: the Chatterbox worker takes 1.5 GB for an ordinary line and 2.3 GB for the longest
+// piece it is ever sent (300 characters). Below NEEDED the system starts to swap, or kills it.
+const NEEDED = 2.5 * 1024 ** 3, SMALL = 6 * 1024 ** 3;
+// A container or a service can be given less memory than the computer has; no limit is reported as 0.
+// macOS counts memory it would hand over at once as used, so there only the total says something.
+export const computerMemory = ({ total = os.totalmem(), limit = process.constrainedMemory(), available = process.availableMemory(), platform = process.platform } = {}) =>
+  ({ total: limit > 0 ? Math.min(total, limit) : total, available: platform === 'darwin' ? null : available });
+// low: this computer is too small for these voices. busy: it is not, but other programs fill it now.
+export function memoryAdvice({ total, available }) {
+  const gb = bytes => Math.round(bytes / 1024 ** 3 * 10) / 10, short = available === null ? total < SMALL : available < NEEDED;
+  return { gb: gb(total), free: available === null ? null : gb(available), low: short && total < SMALL, busy: short && total >= SMALL };
+}
 const validVoice = name => /^[A-Za-z0-9_-]{1,100}$/.test(name);
 function string(value, max) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max; }
 
@@ -99,7 +112,7 @@ async function fetchBounded(url, options = {}, max = 25 * 1024 * 1024) {
 }
 
 export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = path.resolve(cacheDir) === path.join(HOME, '.cache') ? path.join(HOME, 'data', 'projects') : path.join(cacheDir, 'projects'), previewDir = path.join(HOME, 'data', 'voice-previews'), connections = DEFAULT_CONNECTIONS, connectionsFile = CONNECTIONS_FILE, secretsFile = SECRETS_FILE, serviceFetch = fetchBounded, firstRunScreen = false, modelsDir = path.join(HOME, 'models', 'kokoro-v1'), kokoro: { available: kokoroAvailable = kokoroOffered(), manifest: kokoroManifest = MANIFEST, fetch: kokoroFetch = fetch, workerFile = WORKER_FILE } = {},
-  chatterboxDir = path.join(HOME, 'models', 'chatterbox-turbo'), voicesDir = path.join(previewDir, '..', 'voices'), chatterbox: { manifest: chatterboxManifest = CHATTERBOX_MANIFEST, fetch: chatterboxFetch = fetch, workerFile: chatterboxWorker = CHATTERBOX_WORKER, timeoutMs: chatterboxTimeout = 180000 } = {} } = {}) {
+  chatterboxDir = path.join(HOME, 'models', 'chatterbox-turbo'), voicesDir = path.join(previewDir, '..', 'voices'), chatterbox: { manifest: chatterboxManifest = CHATTERBOX_MANIFEST, fetch: chatterboxFetch = fetch, workerFile: chatterboxWorker = CHATTERBOX_WORKER, timeoutMs: chatterboxTimeout = 180000 } = {}, memoryNow = computerMemory } = {}) {
   const secrets = createSecrets(secretsFile);
   const hosted = hostedVoices({ serviceFetch, secrets }), hostedModels = hostedText({ serviceFetch, secrets });
   // The profile can be rewritten from the Settings screen, so every use reads it live.
@@ -114,7 +127,8 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
   const kokoroReady = () => assetsReady(modelsDir, kokoroManifest);
   // Chatterbox inside the app: the same voices and names as a Chatterbox server, on this computer's CPU.
   const chatterboxFiles = createDownloader({ dir: chatterboxDir, manifest: chatterboxManifest, fetchImpl: chatterboxFetch, label: 'Chatterbox' });
-  const chatterboxVoice = createKokoroClient({ workerFile: chatterboxWorker, args: [chatterboxDir], timeoutMs: chatterboxTimeout, label: 'Chatterbox' });
+  const chatterboxVoice = createKokoroClient({ workerFile: chatterboxWorker, args: [chatterboxDir], timeoutMs: chatterboxTimeout, label: 'Chatterbox',
+    crashHelp: () => { const { gb, low, busy } = memoryAdvice(memoryNow()); return low || busy ? `This computer has ${gb} GB of memory and probably ran out of it. Close other programs and try again, or use a paid voice service in Settings.` : ''; } });
   const chatterboxReady = () => assetsReady(chatterboxDir, chatterboxManifest);
   const chatterboxModel = createHash('sha256').update(JSON.stringify(chatterboxManifest.files)).digest('hex');
   const ownVoices = localVoices(voicesDir);
@@ -140,7 +154,7 @@ export function createApp({ cacheDir = path.join(HOME, '.cache'), projectsDir = 
     const ratio = (performance.now() - started) / 1000 / (pcm.length / 2 / SAMPLE_RATE);
     await writeWhole(speedFile, JSON.stringify({ ratio }));
   }
-  const chatterboxState = async () => ({ ...chatterboxFiles.state(), ready: await chatterboxReady(), speed: await readSpeed() });
+  const chatterboxState = async () => ({ ...chatterboxFiles.state(), ready: await chatterboxReady(), speed: await readSpeed(), memory: memoryAdvice(memoryNow()) });
   // Kokoro reads at most 510 phonemes at once, and Chatterbox inside the app loses its way in long
   // text, so their lines go in shorter pieces than a server's.
   const chunkLength = () => engine() === 'kokoro' ? 350 : isLocalChatterbox() ? 300 : 1000;

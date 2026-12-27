@@ -33,9 +33,10 @@ const modelFetch = async url => {
     controller.close();
   } }));
 };
-const app = createApp({ cacheDir: path.join(temp, 'cache'), projectsDir: path.join(temp, 'projects'), previewDir: path.join(temp, 'previews'), connectionsFile: file, secretsFile: path.join(temp, 'secrets.json'), connections: DEFAULT_CONNECTIONS, firstRunScreen: true,
-  serviceFetch: async url => { throw new Error(`nothing is listening on ${url}`); }, chatterboxDir: path.join(temp, 'models', 'chatterbox-turbo'),
+const options = home => ({ cacheDir: path.join(home, 'cache'), projectsDir: path.join(home, 'projects'), previewDir: path.join(home, 'previews'), connectionsFile: path.join(home, 'connections.json'), secretsFile: path.join(home, 'secrets.json'), connections: DEFAULT_CONNECTIONS, firstRunScreen: true, memoryNow: () => ({ total: 16 * 1024 ** 3, available: 12 * 1024 ** 3 }),
+  serviceFetch: async url => { throw new Error(`nothing is listening on ${url}`); }, chatterboxDir: path.join(home, 'models', 'chatterbox-turbo'),
   chatterbox: { manifest, fetch: modelFetch, ...(real ? {} : { workerFile: fileURLToPath(new URL('../tests/fixtures/fake-kokoro-worker.js', import.meta.url)) }) } });
+const app = createApp(options(temp));
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -54,6 +55,39 @@ try {
   assert.equal(await page.locator('dialog.first-run [data-choice]').first().getAttribute('data-choice'), 'local', 'Chatterbox on this computer comes first');
   assert.match(await page.locator('[data-choice="local"]').innerText(), /Recommended[\s\S]*Can copy your own voice\. Downloads about \d+ MB once/);
   await shot('1-welcome');
+
+  // A computer with too little memory, in its own app: the welcome says so and no longer recommends these
+  // voices, and every download button carries the same warning.
+  let smallTotal = 3.8;
+  const smallHome = path.join(temp, 'small'), smallApp = createApp({ ...options(smallHome), memoryNow: () => ({ total: smallTotal * 1024 ** 3, available: 1024 ** 3 }) }).listen(0, '127.0.0.1');
+  await new Promise(resolve => smallApp.once('listening', resolve));
+  await page.goto(`http://127.0.0.1:${smallApp.address().port}/#rehearsal`);
+  await until(page, 'the welcome on a small computer', () => !!document.querySelector('dialog.first-run[open]'));
+  assert.match(await page.locator('[data-choice="local"]').innerText(), /This computer has 3\.8 GB of memory\. These voices use up to 2\.5 GB/);
+  assert.doesNotMatch(await page.locator('[data-choice="local"]').innerText(), /Recommended/);
+  assert.match(await page.locator('[data-choice="hosted"]').innerText(), /Better for this computer/);
+  await shot('1b-welcome-low-memory');
+  offline = true;
+  await page.click('[data-choice="local"]');
+  await see('internet connection');
+  offline = false;
+  // As on the next day: nothing downloaded and no error to show.
+  await fetch(`http://127.0.0.1:${smallApp.address().port}/api/chatterbox`, { method: 'DELETE' });
+  await page.reload();
+  await see('This computer has 3.8 GB of memory');
+  await shot('1c-low-memory');
+  await page.click('.notice [data-action="chatter-other"]');
+  await page.waitForSelector('#service-engine-chatterbox-local:checked');
+  assert.match(await page.locator('#set-voices .kokoro-panel').innerText(), /3\.8 GB of memory[\s\S]*works better here\. You can still try/);
+  await shot('1d-low-memory-settings');
+  // More memory, but other programs use it: only the advice to close them.
+  smallTotal = 7.6;
+  await page.reload();
+  await until(page, 'the advice', () => document.querySelector('#set-voices .kokoro-panel')?.textContent.includes('Only 1 GB of memory is free right now'));
+  assert.doesNotMatch(await page.locator('#set-voices .kokoro-panel').innerText(), /works better here/);
+  await page.goto(`${base}/#rehearsal`);
+  await until(page, 'the welcome again', () => !!document.querySelector('dialog.first-run[open]'));
+  smallApp.close();
 
   // One click: the engine is saved, the files arrive, and the speed is told on the same screen.
   await page.click('[data-choice="local"]');
