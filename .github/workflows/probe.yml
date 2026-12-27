@@ -1,0 +1,33 @@
+# THROWAWAY, never merge: why playback stood still on GitHub's Intel Mac.
+name: intel-audio
+on: { push: { branches: [test/intel-mac-audio] } }
+permissions: { contents: read, actions: read }
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: gh run download 52166922611 --repo "$GITHUB_REPOSITORY" --name installers-macOS --dir setup
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: bash verification/installers/mac.sh setup/*-x64.dmg out release
+      - name: As the machine is
+        run: |
+          system_profiler SPAudioDataType
+          node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav
+      - name: Give it a sound output
+        run: |
+          brew install --cask blackhole-2ch
+          sudo killall coreaudiod || true
+          sleep 8
+          system_profiler SPAudioDataType
+          node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav
+      - name: The whole test again, with a sound output
+        run: |
+          rm -rf ~/Library/Application\ Support/Script\ Glow
+          node verification/installers/use.mjs "/Applications/Script Glow.app" out first first
+          node verification/installers/use.mjs "/Applications/Script Glow.app" out again again
