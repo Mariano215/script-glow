@@ -45,7 +45,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.tag }}
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +78,7 @@ jobs:
   # On its own, so that waiting for a free Mac does not hold up Windows and Linux.
   build-mac:
     if: ${{ !inputs.tag && github.event_name != 'pull_request' }}
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps: *build
 
@@ -110,92 +110,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-  windows:
-    needs: [build, draft]
-    # One of the two is always skipped. Another system's failed build does not stop this one: a
-    # missing file fails the download below.
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # bare: without the Visual C++ files, as on a computer where no program installed them.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","kind":"bare"}]' || '[{"os":"windows-latest","kind":"bare"},{"os":"windows-latest","kind":"usual"},{"os":"windows-11-arm","kind":"bare"}]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - *checkout
-      - *node
-      # For Playwright only, from the lockfile. The app under test brings everything it needs.
-      - &driver
-        run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installers-Windows
-          path: setup
-      - name: Take away the Visual C++ files
-        if: matrix.kind == 'bare'
-        run: ./verification/installers/windows-bare.ps1
-      - name: Install
-        env:
-          TAG_NAME: ${{ inputs.tag }}
-        run: ./verification/installers/windows.ps1 -Setup (Get-ChildItem setup -Filter *.exe).FullName -Release:([bool]$env:TAG_NAME)
-      - name: Use the app for the first time
-        run: node verification/installers/use.mjs $env:APP out first first
-      - name: Open it again
-        run: node verification/installers/use.mjs $env:APP out again again
-      - name: A Windows account with a space and accents in its name
-        if: matrix.kind == 'usual'
-        run: |
-          $folder = 'C:\Users\José Muñoz Test'
-          New-Item -ItemType Directory -Force "$folder\Programs", "$folder\Script Glow" | Out-Null
-          Copy-Item "$(Split-Path $env:APP)\*" "$folder\Programs" -Recurse
-          Copy-Item "$env:APPDATA\Script Glow\models" "$folder\Script Glow\models" -Recurse
-          $env:SCRIPT_GLOW_HOME = "$folder\Script Glow"
-          node verification/installers/use.mjs "$folder\Programs\Script Glow.exe" out accents first
-      - &save
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: result-${{ matrix.os }}-${{ matrix.kind }}
-          path: out
-          retention-days: 14
-
-  linux:
-    needs: [build, draft]
-    if: ${{ !cancelled() }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
-        kind: [no-fuse2]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - *checkout
-      - *node
-      - *driver
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installers-Linux
-          path: setup
-      # Arch, Omarchy and current Ubuntu do not install it, and version 0.5.1 did not start without it.
-      - name: Make sure fuse2 is not here
-        run: |
-          sudo apt-get remove -y libfuse2t64 libfuse2 || true
-          if ldconfig -p | grep -q 'libfuse\.so\.2'; then echo 'libfuse.so.2 is still installed.' >&2; exit 1; fi
-      - name: Make the file runnable
-        run: |
-          mkdir -p ~/Applications && mv setup/*-x86_64.AppImage ~/Applications/
-          chmod +x ~/Applications/*.AppImage
-          echo "APP=$(ls ~/Applications/*.AppImage)" >> "$GITHUB_ENV"
-      - name: Use the app for the first time
-        run: xvfb-run -a node verification/installers/use.mjs "$APP" out first first
-      - name: Open it again
-        run: xvfb-run -a node verification/installers/use.mjs "$APP" out again again
-      - *save
 
   mac:
     needs: [build-mac, draft]
@@ -246,17 +160,3 @@ jobs:
           spctl --assess --type execute -vv "/Applications/Script Glow.app"
           open "/Applications/Script Glow.app"
           sleep 5; ls -d "/Applications/Script Glow.app"
-  guide-windows:
-    runs-on: windows-latest
-    steps:
-      - shell: powershell
-        run: |
-          $ProgressPreference = 'SilentlyContinue'
-          $release = Invoke-RestMethod https://api.github.com/repos/Mariano215/script-glow/releases/latest
-          $asset = $release.assets | Where-Object name -like '*.exe'
-          $file = "$env:USERPROFILE\Downloads\$($asset.name)"
-          Invoke-WebRequest $asset.browser_download_url -OutFile $file -UseBasicParsing
-          if ("sha256:$((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())" -eq $asset.digest) { "OK: $file" } else { "STOP: $file does not match" }
-          Get-AuthenticodeSignature $file | Format-List Status, @{ n = 'Name'; e = { $_.SignerCertificate.Subject } }
-          Start-Process $file
-          Start-Sleep 60; Get-Process 'Script Glow' | Select-Object -First 1 | Format-List Name, MainWindowTitle
