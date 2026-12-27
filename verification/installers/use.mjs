@@ -26,7 +26,7 @@ if (win) {
   env.Path = ['System32', '', 'System32\\Wbem', 'System32\\WindowsPowerShell\\v1.0'].map(part => path.join(process.env.SystemRoot, part)).join(';');
 }
 // The release build refuses --inspect, but its window can still be reached this way.
-const args = [`--remote-debugging-port=${PORT}`];
+const args = [`--remote-debugging-port=${PORT}`, ...(process.env.NO_SOUND_CARD === '1' ? ['--disable-audio-output'] : [])];
 const child = mac ? spawn('open', ['-n', app, '--args', ...args], { stdio: 'inherit' }) : spawn(app, args, { env, stdio: win ? 'ignore' : 'inherit', detached: true });
 child.on('error', error => note('could not start', error.message));
 

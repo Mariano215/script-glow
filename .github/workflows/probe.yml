@@ -15,21 +15,16 @@ jobs:
       - run: gh run download 52166922611 --repo "$GITHUB_REPOSITORY" --name installers-macOS --dir setup
         env: { GH_TOKEN: '${{ github.token }}' }
       - run: bash verification/installers/mac.sh setup/*-x64.dmg out release
-      - name: As the machine is
+      - name: Apple's own player, on a 4 second clip
         run: |
-          system_profiler SPAudioDataType
-          node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav
-      - name: Give it a sound output
+          sw_vers
+          perl -e 'alarm 25; exec @ARGV' /usr/bin/time afplay public/voice-previews/Stock-Amber.wav && echo "PROBE afplay ended" || echo "PROBE afplay did not end in 25 s, or failed: $?"
+      - name: The app and Chrome, normal and then without the sound card
         run: |
-          brew install --cask blackhole-2ch
-          brew install switchaudio-osx
-          sudo killall coreaudiod || true
-          sleep 8
-          SwitchAudioSource -t output -s 'BlackHole 2ch'
-          SwitchAudioSource -t system -s 'BlackHole 2ch'
-          system_profiler SPAudioDataType
           node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav
-      - name: The whole test again, with a sound output
+          node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav --disable-audio-output
+      - name: The whole test, without the sound card
+        env: { NO_SOUND_CARD: '1' }
         run: |
           rm -rf ~/Library/Application\ Support/Script\ Glow
           node verification/installers/use.mjs "/Applications/Script Glow.app" out first first
