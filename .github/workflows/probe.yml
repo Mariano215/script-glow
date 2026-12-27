@@ -22,8 +22,11 @@ jobs:
       - name: Give it a sound output
         run: |
           brew install --cask blackhole-2ch
+          brew install switchaudio-osx
           sudo killall coreaudiod || true
           sleep 8
+          SwitchAudioSource -t output -s 'BlackHole 2ch'
+          SwitchAudioSource -t system -s 'BlackHole 2ch'
           system_profiler SPAudioDataType
           node verification/installers/probe.mjs /voice-previews/Stock-Amber.wav
       - name: The whole test again, with a sound output
