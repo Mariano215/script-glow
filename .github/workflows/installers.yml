@@ -205,6 +205,9 @@ jobs:
         kind: [usual]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      # Seen 2026-12-27: on GitHub's Intel Mac no sound plays in Google Chrome either, though afplay works.
+      NO_SOUND_CARD: ${{ matrix.os == 'macos-15-intel' && '1' || '' }}
     steps:
       - *checkout
       - *node
