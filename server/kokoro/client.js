@@ -2,6 +2,7 @@
 // A line that takes more than 60 seconds fails. A crashed worker is started again once and the
 // line retried. After 10 minutes without a request the worker is stopped, so its memory goes back.
 // Chatterbox (server/chatterbox/worker.js) runs the same way, with its own label and time limit.
+// crashHelp replaces the usual advice after a second crash, when the app knows a likelier reason.
 import { fork } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +34,7 @@ const cannotStart = label => `${label} could not start on this computer. ${{
 }[process.platform] ?? 'Install the newest Script Glow again.'} A paid voice service in Settings works without it.`;
 const deliver = (child, message) => utilityProcess ? child.postMessage(message) : child.connected && child.send(message);
 
-export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeoutMs = 60000, idleMs = 10 * 60000, label = 'Built-in voices' } = {}) {
+export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeoutMs = 60000, idleMs = 10 * 60000, label = 'Built-in voices', crashHelp = () => '' } = {}) {
   let child = null, idle = null, nextId = 1, queue = Promise.resolve();
   // Resolves once the worker has exited, so its files can be deleted (Windows keeps open files locked).
   function stop() {
@@ -78,7 +79,7 @@ export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeou
     catch (error) {
       if (!error.crashed) throw error;
       // One crash can be bad luck, such as a moment of low memory. A second one on the same line is not.
-      return once(voice, text).catch(again => { throw again.crashed && !again.notStarted ? failure(`${label} stopped twice on this line. Restart Script Glow and try again.`) : again; });
+      return once(voice, text).catch(again => { throw again.crashed && !again.notStarted ? failure(`${label} stopped twice on this line. ${crashHelp() || 'Restart Script Glow and try again.'}`) : again; });
     }
   }
   return {

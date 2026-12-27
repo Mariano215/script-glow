@@ -7,6 +7,7 @@
 - **Know what to expect of your computer.** When the voices are ready, the app times one line and says how long a minute of speech takes. On a slow computer it offers to make the whole scene before you rehearse.
 - **The free voices work on Windows computers without Microsoft's Visual C++ files.** The app now brings the four files the voices need.
 - **A clear message when the voices cannot start.** It says what to do, on the rehearsal screen and in Settings. When a scene's audio fails, the page moves to the reason.
+- **A warning before the download when a computer has too little memory.** The free voices use up to 2.5 GB while they make audio. When less is free, the welcome screen, the rehearsal screen and Settings say so first. They point a small computer to another choice, and ask you to close other programs on a bigger one. You can still download them.
 - The Chatterbox card in Settings is now called **Chatterbox server**. It works as before.
 - **Phone app: your lines are highlighted again, in colors you pick.** A gear on the home screen opens Settings for every project on the phone: colors for your lines and for the line playing now, text size, light or dark, stage directions on or off, keep the screen on, a countdown before Play, a saved rehearsal setup for new projects, and how much space each project uses.
 

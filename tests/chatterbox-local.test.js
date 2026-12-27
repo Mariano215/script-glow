@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../server/app.js';
+import { computerMemory, createApp, memoryAdvice } from '../server/app.js';
 import { encodeWav } from '../server/audio.js';
 import { CHATTERBOX_MANIFEST, localVoices } from '../server/chatterbox/voices.js';
 import { DEFAULT_CONNECTIONS, validateConnections } from '../server/connections.js';
@@ -18,19 +18,19 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const FILES = { 'config.json': Buffer.from('{}'), 'onnx/model_q4.onnx': Buffer.from('model v1') };
 const manifestOf = files => ({ version: 1, base: 'https://example.invalid/model', folders: true, files: Object.entries(files).map(([file, bytes]) => ({ path: file, size: bytes.length, sha256: sha(bytes) })) });
 const json = (base, route, method = 'GET', body = undefined) => fetch(base + route, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
-const engine = { engine: 'chatterbox-local', model: '' };
+const engine = { engine: 'chatterbox-local', model: '' }, GB = 1024 ** 3;
 // A recording of the given length. tone makes one recording differ from another.
 const recording = (seconds, tone = 40) => { const pcm = Buffer.alloc(Math.round(seconds * 24000) * 2); for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(Math.round(8000 * Math.sin(i / tone)), i * 2); return encodeWav(pcm); };
 const keyOf = wav => sha(wav.subarray(44)).slice(0, 8);
 
-async function start(t, { downloaded = true, files = FILES, voice = engine, casting = DEFAULT_CONNECTIONS.casting, preview, temp, timeoutMs } = {}) {
+async function start(t, { downloaded = true, files = FILES, voice = engine, casting = DEFAULT_CONNECTIONS.casting, preview, temp, timeoutMs, memory = [16, 12] } = {}) {
   temp ??= await mkdtemp(path.join(os.tmpdir(), 'script-glow-chatterbox-local-'));
   const dir = path.join(temp, 'models'), previewDir = path.join(temp, 'data', 'voice-previews');
   if (downloaded) for (const [file, bytes] of Object.entries(files)) { await mkdir(path.dirname(path.join(dir, file)), { recursive: true }); await writeFile(path.join(dir, file), bytes); }
   if (preview) { await mkdir(previewDir, { recursive: true }); await writeFile(path.join(previewDir, 'actor-preview.wav'), preview); }
   const asked = [];
   const server = createApp({ cacheDir: path.join(temp, 'cache'), previewDir, connectionsFile: path.join(temp, 'connections.json'), secretsFile: path.join(temp, 'secrets.json'),
-    connections: { ...DEFAULT_CONNECTIONS, voice, casting }, serviceFetch: async url => { throw new Error(`no network in this test: ${url}`); }, chatterboxDir: dir,
+    connections: { ...DEFAULT_CONNECTIONS, voice, casting }, serviceFetch: async url => { throw new Error(`no network in this test: ${url}`); }, chatterboxDir: dir, memoryNow: () => ({ total: memory[0] * GB, available: memory[1] * GB }),
     chatterbox: { manifest: manifestOf(files), workerFile, timeoutMs, fetch: async url => { asked.push(url); const found = Object.entries(files).find(([file]) => url === `https://example.invalid/model/${file}`); return found ? new Response(found[1]) : new Response('missing', { status: 404 }); } } }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(temp, { recursive: true, force: true, maxRetries: 5 }); });
@@ -165,4 +165,21 @@ test('the speed check times one line once, keeps the answer, and shares a check 
   const { speed } = await one.json();
   assert.ok(speed > 0);
   assert.equal((await (await json(base, '/api/chatterbox')).json()).speed, speed);
+});
+
+test('too little memory is told before the download, and named when the voices keep stopping', async t => {
+  const small = await start(t, { downloaded: false, memory: [3.8, 1] });
+  assert.deepEqual((await (await json(small.base, '/api/chatterbox')).json()).memory, { gb: 3.8, free: 1, low: true, busy: false });
+  const advice = (total, available) => { const { low, busy } = memoryAdvice({ total: total * GB, available: available === null ? null : available * GB }); return low ? 'low' : busy ? 'busy' : 'fine'; };
+  assert.equal(advice(3.8, 2.8), 'fine', 'A small computer with enough free is not warned');
+  assert.equal(advice(7.6, 1.5), 'busy', 'A computer sold with 8 GB only has to close programs');
+  assert.equal(advice(7.6, 2.5), 'fine');
+  assert.deepEqual([advice(4, null), advice(8, null)], ['low', 'fine'], 'A Mac is judged by its total');
+  const crash = async options => (await render((await start(t, options)).base, CAST, 'crash')).error;
+  assert.match(await crash({ memory: [3.8, 1] }), /Chatterbox stopped twice on this line\. This computer has 3\.8 GB of memory and probably ran out of it\..*a paid voice service in Settings/);
+  assert.match(await crash(), /stopped twice on this line\. Restart Script Glow/);
+  assert.deepEqual(computerMemory({ total: 16 * GB, limit: 4 * GB, available: 3 * GB, platform: 'linux' }), { total: 4 * GB, available: 3 * GB });
+  assert.deepEqual(computerMemory({ total: 16 * GB, limit: 0, available: 1 * GB, platform: 'darwin' }), { total: 16 * GB, available: null });
+  const { total, available } = computerMemory();
+  assert.ok(total > 0 && (available === null || available > 0 && available <= total), 'This computer gives usable numbers');
 });
