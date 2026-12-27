@@ -251,6 +251,7 @@ jobs:
     steps:
       - shell: powershell
         run: |
+          $ProgressPreference = 'SilentlyContinue'
           $release = Invoke-RestMethod https://api.github.com/repos/Mariano215/script-glow/releases/latest
           $asset = $release.assets | Where-Object name -like '*.exe'
           $file = "$env:USERPROFILE\Downloads\$($asset.name)"
