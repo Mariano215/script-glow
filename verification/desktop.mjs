@@ -34,6 +34,9 @@ assert.deepEqual(readdirSync(path.join(runtimes, process.platform)), [process.ar
 // downloads them on Linux x64, package.json's "allowScripts" denies it, and nothing here asks for
 // anything but the CPU provider.
 assert.deepEqual(readdirSync(path.join(runtimes, process.platform, process.arch)).filter(file => /providers_(cuda|tensorrt)/.test(file)), [], 'No onnxruntime GPU provider is packed');
+// Windows only has these when another program installed them (desktop/builder.cjs).
+if (process.platform === 'win32') for (const file of ['msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'])
+  assert.ok(existsSync(path.join(runtimes, process.platform, process.arch, file)), `${file} is beside the voice engine`);
 const home = mkdtempSync(path.join(os.tmpdir(), 'script-glow-desktop-'));
 const app = await electron.launch({ executablePath, env: { ...process.env, SCRIPT_GLOW_HOME: home } });
 try {

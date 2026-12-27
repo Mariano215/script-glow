@@ -104,7 +104,7 @@ function kokoroPanel(off: string) {
 // line is timed, so the actor knows what to expect of this computer. speed: seconds of work for one
 // second of speech, or null before the check.
 let chatter: KokoroState & { speed: number | null } = { status: 'idle', received: 0, total: 0, error: '', ready: false, speed: null };
-let chatterPolling = false, speedChecking = false, speedNote = false;
+let chatterPolling = false, speedChecking = false, speedNote = false, speedError = '';
 const chatterMB = () => Math.max(1, Math.round(chatter.total / 1e6));
 const chatterPercent = () => chatter.total ? Math.floor(100 * chatter.received / chatter.total) : 0;
 const usesChatterLocal = () => voiceEngine === 'chatterbox-local';
@@ -138,15 +138,16 @@ async function removeChatter() {
 }
 async function checkSpeed() {
   if (speedChecking) return;
-  speedChecking = true; render();
+  speedChecking = true; speedError = ''; render();
   try { chatter = await api<typeof chatter>('/api/chatterbox/speed', { method: 'POST', body: '{}', signal: AbortSignal.timeout(6 * 60000) }); speedNote = true; }
-  catch { /* not measured: the Settings card offers it again */ }
+  // 409: audio is being made, so nothing is wrong and the Settings card offers the check again.
+  catch (error) { if ((error as { status?: number }).status !== 409) speedError = error instanceof Error ? error.message : 'The speed check did not finish.'; }
   finally { speedChecking = false; render(); }
 }
 const howLong = (seconds: number) => seconds < 90 ? seconds < 1.5 ? '1 second' : `${Math.round(seconds)} seconds` : `${Math.round(seconds / 60)} minutes`;
 const speedText = () => chatter.speed === null ? '' : `One minute of speech takes this computer about ${howLong(chatter.speed * 60)} to make.${chatter.speed > 1 ? ' That is slower than speech, so make the audio before you rehearse. Audio that is made plays at once, every time.' : ''}`;
 function chatterPanel(off: string) {
-  if (chatter.ready) return `<div class="kokoro-panel"><p class="callout" role="note"><strong>Ready.</strong> Your scene is read on this computer and is never sent anywhere. ${speedChecking ? 'Checking how fast this computer is…' : speedText()}</p>${chatter.speed === null && !speedChecking ? `<button type="button" class="button secondary small" data-action="chatter-speed" ${off}>Check the speed</button>` : ''}<button type="button" class="text-link is-danger" data-action="chatter-remove" ${off || (speedChecking ? 'disabled' : '')}>Remove Chatterbox from this computer</button></div>`;
+  if (chatter.ready) return `<div class="kokoro-panel">${speedError ? `<p class="callout is-warn" role="alert">${esc(speedError)}</p>` : ''}<p class="callout" role="note"${speedError ? ' hidden' : ''}><strong>Ready.</strong> Your scene is read on this computer and is never sent anywhere. ${speedChecking ? 'Checking how fast this computer is…' : speedText()}</p>${chatter.speed === null && !speedChecking ? `<button type="button" class="button secondary small" data-action="chatter-speed" ${off}>Check the speed</button>` : ''}<button type="button" class="text-link is-danger" data-action="chatter-remove" ${off || (speedChecking ? 'disabled' : '')}>Remove Chatterbox from this computer</button></div>`;
   if (chatter.status === 'downloading') return `<div class="kokoro-panel"><label for="chatter-progress">Downloading Chatterbox, about ${chatterMB()} MB · <span data-chatter-percent>${chatterPercent()}%</span></label><progress id="chatter-progress" data-chatter-progress max="${chatter.total || 1}" value="${chatter.received}"></progress><p class="library-note">You can set up the cast meanwhile. Making audio waits until the download is done.</p></div>`;
   return `<div class="kokoro-panel">${chatter.error ? `<p class="callout is-warn" role="alert">${esc(chatter.error)}</p>` : ''}<button type="button" class="button primary" data-action="chatter-download" ${off}>${chatter.error ? 'Try again' : `Download Chatterbox (about ${chatterMB()} MB)`}</button><p class="library-note">A one-time download. After that it works without an internet connection. It uses about 3 GB of memory while it makes audio.</p></div>`;
 }
@@ -156,6 +157,7 @@ function chatterNotice(current: Scene | undefined) {
   if (chatter.status === 'downloading') return `<div class="notice" role="status"><span><strong>Downloading the voices,</strong> about ${chatterMB()} MB, once. <span data-chatter-percent>${chatterPercent()}%</span> done. You can look around and set up your cast.</span></div>`;
   if (!chatter.ready) return `<div class="notice ${chatter.error ? 'error' : ''}" role="status"><span>${chatter.error ? esc(chatter.error) : '<strong>One step left:</strong> download the voices, and the cast can start reading.'}</span><span class="notice-actions"><button type="button" class="button primary small" data-action="chatter-download">${chatter.error ? 'Try again' : `Download (about ${chatterMB()} MB)`}</button></span></div>`;
   if (speedChecking) return '<div class="notice" role="status"><span>The voices are here. Checking how fast this computer is…</span></div>';
+  if (speedError) return `<div class="notice error" role="alert"><span><strong>The voices did not work.</strong> ${esc(speedError)}</span><span class="notice-actions"><button type="button" class="button secondary small" data-action="chatter-speed">Try again</button></span></div>`;
   if (!speedNote || chatter.speed === null) return '';
   // People speak about 15 characters a second.
   const seconds = current ? current.lines.filter(line => line.kind === 'dialogue').reduce((sum, line) => sum + line.text.length, 0) / 15 * chatter.speed : 0;
@@ -772,7 +774,7 @@ function finishRenderUI() {
   button.title = result ? `${audio.paused ? 'Play' : 'Pause'} ${selection}` : `Make the audio for this ${selection}, then play`;
   const status = document.querySelector('#player-status')!;
   if (result && legacyAudio) status.textContent = 'This audio was made before parentheticals were silenced. Make the audio again to leave them out.';
-  else if (!result) status.textContent = busy() ? `Making audio: ${job?.completed || 0} of ${job?.total || 0} lines`
+  else if (!result) status.textContent = job?.status === 'error' ? 'The audio could not be made. The reason is under Make the audio.' : busy() ? `Making audio: ${job?.completed || 0} of ${job?.total || 0} lines`
     : usesChatterLocal() && chatter.status === 'downloading' ? 'Downloading the voices. Press Play and the audio is made once they arrive.'
     : voiceEngine === 'kokoro' && kokoro.status === 'downloading' ? 'Downloading the built-in voices. Press Play and the audio is made once they arrive.'
     : canGenerate ? 'Press Play to make the audio and listen'
@@ -1744,19 +1746,21 @@ async function renderScene(playWhenReady = false) {
       job = update;
       if (update.status === 'complete') {
         if (!update.result) throw new Error('The engine finished without returning audio. Try making the audio again.');
-        result = update.result;
+        result = update.result; speedError = '';
         completedScenes.delete(cacheKey); completedScenes.set(cacheKey, result);
         persistRenders();
         void refreshProjectList().catch(() => {});
         loadAudio(0, playWhenReady); render(); return;
       }
-      if (update.status === 'error') { render(); return; }
+      if (update.status === 'error') { render(); showJobError(); return; }
       const progress = document.querySelector('#job-progress'); if (progress) progress.innerHTML = progressMarkup();
       const status = document.querySelector('#player-status'); if (status) status.textContent = `Making audio for the ${scopeName(current)}: ${job.completed}/${job.total} lines`;
       await new Promise(resolve => setTimeout(resolve, 1200));
     }
-  } catch (error) { if (token === generation) { job = { ...job!, status: 'error', error: error instanceof Error ? error.message : 'The audio could not be made.' }; render(); } }
+  } catch (error) { if (token === generation) { job = { ...job!, status: 'error', error: error instanceof Error ? error.message : 'The audio could not be made.' }; render(); showJobError(); } }
 }
+// The reason sits in a card that can be below the fold on a laptop.
+function showJobError() { document.querySelector('.job-error')?.scrollIntoView({ block: 'center' }); }
 function loadAudio(position: number, resume: boolean) {
   if (!result) return;
   const version = ++audioLoadVersion;

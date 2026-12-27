@@ -57,6 +57,41 @@ async function ensureCanvasBinding(context) {
   }
 }
 
+// onnxruntime (the built-in voices) needs four Microsoft Visual C++ files that a Windows computer only
+// has when some other program installed them. Microsoft allows shipping them unmodified from Visual
+// Studio's own redist folder. They must sit beside onnxruntime_binding.node: Windows looks there for
+// what a native module loads, and not beside Script Glow.exe.
+const VC_FILES = ['msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+function visualCppFolder(arch) {
+  const vswhere = path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  let installs = [];
+  try { installs = execFileSync(vswhere, ['-all', '-products', '*', '-sort', '-property', 'installationPath']).toString().split(/\r?\n/).filter(Boolean); } catch { /* no Visual Studio */ }
+  const list = dir => { try { return fs.readdirSync(dir); } catch { return []; } };
+  for (const install of installs) {
+    const redist = path.join(install, 'VC', 'Redist', 'MSVC');
+    const versions = list(redist).filter(name => /^\d+(\.\d+)+$/.test(name)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+    for (const version of versions) for (const name of list(path.join(redist, version, arch)).filter(folder => /^Microsoft\.VC\d+\.CRT$/.test(folder))) {
+      const folder = path.join(redist, version, arch, name);
+      if (VC_FILES.every(file => fs.existsSync(path.join(folder, file)))) return folder;
+    }
+  }
+  return null;
+}
+function addVisualCppFiles(context) {
+  if (context.electronPlatformName !== 'win32') return;
+  const arch = require('electron-builder').Arch[context.arch], from = visualCppFolder(arch);
+  if (!from) {
+    const problem = `The Visual C++ files (${VC_FILES.join(', ')}) were not found. Install the Visual Studio Build Tools with the C++ workload.`;
+    // A release must never go out without them. A test build on a developer's own computer may.
+    if (process.env.CI || azure) throw new Error(problem);
+    console.warn(`${problem} The built-in voices will only start where Windows already has them.`);
+    return;
+  }
+  const to = path.join(context.appOutDir, 'resources', 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', 'win32', arch);
+  for (const file of VC_FILES) fs.copyFileSync(path.join(from, file), path.join(to, file));
+  console.log(`added the Visual C++ files from ${from}`);
+}
+
 // The Kokoro and Chatterbox workers run from app.asar.unpacked, like the PDF worker, so every package they can import
 // is unpacked with them (onnxruntime-node also loads native libraries, which cannot load from an
 // archive). The list follows package-lock.json, so a new dependency is never missed.
@@ -87,6 +122,7 @@ module.exports = {
   files: ['desktop/**', 'server/**', 'dist/**', 'package.json', ...notShipped().map(name => `!node_modules/${name}{,/**}`),
     '!node_modules/@huggingface/transformers/{src,types}{,/**}', '!node_modules/@huggingface/transformers/dist/!(transformers.node.mjs|transformers.node.cjs)'],
   beforePack: ensureCanvasBinding,
+  afterPack: addVisualCppFiles,
   // No running the app binary as Node, no NODE_OPTIONS, no --inspect, and the app code only from
   // app.asar: a local program cannot borrow the app's camera and microphone access that way.
   // Flipping a fuse edits the binary, so an unsigned Mac build is signed ad hoc again or Apple

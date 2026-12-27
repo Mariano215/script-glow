@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,21 @@ test('a crash restarts the worker once and retries the line; a second crash fail
   assert.notEqual(pid(retried), pid(before), 'A new worker spoke the retried line');
   await assert.rejects(voices.speak('af_heart', 'crash'), /stopped twice on this line/);
   assert.equal(said(await voices.speak('af_heart', 'again')), 'af_heart|again');
+});
+
+test('a worker that exits before it is ready says what helps, not that the line is at fault', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'script-glow-cannot-start-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  await writeFile(path.join(dir, 'cannot-start'), '');
+  const voices = createKokoroClient({ workerFile, args: [dir], label: 'Chatterbox' });
+  await assert.rejects(voices.speak('af_heart', 'hello'), error => {
+    assert.match(error.message, /^Chatterbox could not start on this computer\. .*Script Glow again/);
+    assert.doesNotMatch(error.message, /this line/);
+    return error.status === 503;
+  });
+  await rm(path.join(dir, 'cannot-start'));
+  assert.equal(said(await voices.speak('af_heart', 'after')), 'af_heart|after');
+  await voices.stop();
 });
 
 test('an error from the worker is passed on and not retried', async t => {

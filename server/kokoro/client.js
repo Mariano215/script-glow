@@ -25,6 +25,12 @@ function spawn(file, args, label) {
   child.unref(); child.channel?.unref();
   return child;
 }
+// A worker says { ready: true } once everything it imports has loaded. One that exits before that will
+// exit every time, so what helps is said instead of asking for another try.
+const cannotStart = label => `${label} could not start on this computer. ${{
+  win32: 'Install the newest Script Glow again. If that does not help, install the "Visual C++ Redistributable (x64)" from microsoft.com, then restart Script Glow.',
+  darwin: 'It needs macOS 13.4 or later. If this Mac has that, install the newest Script Glow again.',
+}[process.platform] ?? 'Install the newest Script Glow again.'} A paid voice service in Settings works without it.`;
 const deliver = (child, message) => utilityProcess ? child.postMessage(message) : child.connected && child.send(message);
 
 export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeoutMs = 60000, idleMs = 10 * 60000, label = 'Built-in voices' } = {}) {
@@ -42,6 +48,7 @@ export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeou
     if (!child) {
       const started = child = spawn(workerFile, args, label);
       live.add(started);
+      started.on('message', message => { if (message?.ready) started.isReady = true; });
       started.on('exit', () => { live.delete(started); if (child === started) child = null; });
     }
     return child;
@@ -55,7 +62,7 @@ export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeou
         if (message.error) finish(reject, failure(message.error));
         else finish(resolve, Buffer.from(message.pcm.buffer, message.pcm.byteOffset, message.pcm.byteLength));
       };
-      const onExit = () => finish(reject, failure(`${label} stopped unexpectedly.`, { crashed: true }));
+      const onExit = () => finish(reject, running.isReady ? failure(`${label} stopped unexpectedly.`, { crashed: true }) : failure(cannotStart(label), { status: 503, crashed: true, notStarted: true }));
       const timer = setTimeout(() => {
         finish(reject, failure(`${label} took more than ${timeoutMs / 1000} seconds on one line. Try again, or split the line.`, { status: 504 }));
         stop();
@@ -71,7 +78,7 @@ export function createKokoroClient({ workerFile = WORKER_FILE, args = [], timeou
     catch (error) {
       if (!error.crashed) throw error;
       // One crash can be bad luck, such as a moment of low memory. A second one on the same line is not.
-      return once(voice, text).catch(again => { throw again.crashed ? failure(`${label} stopped twice on this line. Restart Script Glow and try again.`) : again; });
+      return once(voice, text).catch(again => { throw again.crashed && !again.notStarted ? failure(`${label} stopped twice on this line. Restart Script Glow and try again.`) : again; });
     }
   }
   return {

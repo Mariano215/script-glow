@@ -6,7 +6,7 @@
 //   node verification/chatterbox-local.mjs <models>/chatterbox-turbo
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,6 +121,31 @@ try {
   await page.click('#set-voices [data-action="chatter-download"]');
   await until(page, 'Ready again', () => document.querySelector('label.engine-card:has(#service-engine-chatterbox-local)')?.textContent.includes('Ready'), long);
   await until(page, 'the speed on the card', () => document.querySelector('#set-voices')?.textContent.includes('One minute of speech'), long);
+
+  // The voices cannot start, as on a Windows computer without the Visual C++ files. The reason is on
+  // screen at once, and again when audio is asked for, also in a small laptop window.
+  if (!real) {
+    await page.click('[data-action="chatter-remove"]');
+    await page.locator('[data-action="chatter-download"]').first().waitFor();
+    await mkdir(path.join(temp, 'models', 'chatterbox-turbo'), { recursive: true });
+    await writeFile(path.join(temp, 'models', 'chatterbox-turbo', 'cannot-start'), '');
+    await page.click('#set-voices [data-action="chatter-download"]');
+    await until(page, 'the reason in Settings', () => document.querySelector('#set-voices [role="alert"]')?.textContent.includes('Chatterbox could not start on this computer'), long);
+    await shot('9-cannot-start-settings');
+    await page.setViewportSize({ width: 1024, height: 655 });
+    await page.goto(`${base}/#rehearsal`);
+    await see('Chatterbox could not start on this computer');
+    await shot('10-cannot-start');
+    await page.locator('#script-source, [data-action="edit"]').first().click();
+    await page.fill('#script-source', 'SCENE 1\n\nELENA: A line nobody has read yet.\n\nMARCUS: Nor this one.\n');
+    await page.locator('.editor-dialog button[value="save"], .editor-dialog [data-action="save-script"], .editor-dialog .button.primary').first().click();
+    await until(page, 'Make audio', () => document.querySelector('.render-button')?.disabled === false);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.click('[data-action="play"]');
+    await until(page, 'the reason for the failed audio, in view', () => { const box = document.querySelector('.job-error')?.getBoundingClientRect(); return !!box && box.top >= 0 && box.bottom <= document.querySelector('.player').getBoundingClientRect().top; }, long);
+    assert.match(await page.locator('#player-status').innerText(), /could not be made/);
+    await shot('11-audio-failed');
+  }
   assert.deepEqual(errors, [], 'No errors in the page');
   console.log(`PASS: Chatterbox on this computer works from the welcome to a finished scene (${real ? 'real model' : 'fake model'}).`);
 } finally {

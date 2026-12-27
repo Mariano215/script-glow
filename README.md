@@ -62,7 +62,7 @@ Download Script Glow for your computer from the [latest release](https://github.
 - Linux on an Intel or AMD machine: the `.AppImage` whose name ends in `-x86_64.AppImage`.
 - Linux on an ARM machine: the `.AppImage` whose name ends in `-arm64.AppImage`.
 
-The Mac files are signed and notarized. The Windows installer is signed as Mariano Mattei, so Windows starts it without a SmartScreen warning. AppImages are never signed: run `chmod +x` on the file before you start it. Script Glow 0.5.1 and older also need the `fuse2` package on Linux (Arch and Omarchy: `sudo pacman -S fuse2`); later versions do not.
+The Mac files are signed and notarized. The Windows installer is signed as Mariano Mattei. Windows can still show a blue **Windows protected your PC** message, because it does that for apps few people have downloaded yet: choose **More info**, check that the publisher is Mariano Mattei, then choose **Run anyway**. AppImages are never signed: run `chmod +x` on the file before you start it. Script Glow 0.5.1 and older also need the `fuse2` package on Linux (Arch and Omarchy: `sudo pacman -S fuse2`); later versions do not.
 
 Open it and follow the welcome screen. You do not need Node or a terminal.
 

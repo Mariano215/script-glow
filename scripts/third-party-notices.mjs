@@ -98,6 +98,10 @@ const lines = [
   '',
   ...fenced(`MIT License\n\nCopyright (c) 2025 Resemble AI\n\n${MIT}`),
   '',
+  '## Microsoft Visual C++ runtime (Windows only)',
+  '',
+  '- msvcp140.dll, msvcp140_1.dll, vcruntime140.dll and vcruntime140_1.dll, unmodified, from the redist folder of Visual Studio. Copyright (c) Microsoft Corporation. Distributed under the "Distributable Code" section of the Microsoft Software License Terms for Visual Studio: https://learn.microsoft.com/visualstudio/releases/2026/redistribution',
+  '',
   '## Packages in the app',
   '',
   ...shipped.flatMap(item => {

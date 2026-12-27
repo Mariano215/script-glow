@@ -1,14 +1,16 @@
 // Stands in for server/kokoro/worker.js and server/chatterbox/worker.js in tests: the same messages, no model. The text decides
 // what happens: "hang" never answers, "crash" exits, "crash-once" exits only the first time,
 // "fail" answers with an error, "slow ..." takes a moment. Every request is logged to calls.log in
-// the folder given as the first argument, and this process id to worker.pid there. The audio carries
-// this process id and what was asked.
+// the folder given as the first argument, and this process id to worker.pid there. A file called
+// cannot-start in that folder makes it exit before it is ready, as when a library it needs is
+// missing. The audio carries this process id and what was asked.
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const dir = process.argv[2];
 const port = process.parentPort;
 writeFileSync(path.join(dir, 'worker.pid'), String(process.pid));
+if (existsSync(path.join(dir, 'cannot-start'))) process.exit(1);
 const reply = message => port ? port.postMessage(message) : process.send(message);
 let busy = false;
 async function handle({ id, voice: asked, text }) {
@@ -29,3 +31,4 @@ async function handle({ id, voice: asked, text }) {
 }
 if (port) port.on('message', event => handle(event.data)); else process.on('message', handle);
 process.on('disconnect', () => process.exit(0));
+reply({ ready: true });
