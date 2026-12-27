@@ -51,6 +51,7 @@ rm script-glow-release.json
 Windows (PowerShell):
 
 ```powershell
+$ProgressPreference = 'SilentlyContinue'   # the progress bar makes this download many times slower
 $release = Invoke-RestMethod https://api.github.com/repos/Mariano215/script-glow/releases/latest
 $asset = $release.assets | Where-Object name -like '*.exe'
 $file = "$env:USERPROFILE\Downloads\$($asset.name)"
