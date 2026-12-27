@@ -49,10 +49,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest"]' || '["windows-latest","ubuntu-latest","macos-latest"]') }}
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    steps:
+    steps: &build
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +74,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  # On its own, so that waiting for a free Mac does not hold up Windows and Linux.
+  build-mac:
+    if: ${{ !inputs.tag && github.event_name != 'pull_request' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps: *build
 
   # The files a release will publish, straight from its draft. Only someone who can write to the
   # repository can see a draft, so this one job may.
@@ -191,7 +198,7 @@ jobs:
       - *save
 
   mac:
-    needs: [build, draft]
+    needs: [build-mac, draft]
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
