@@ -378,6 +378,8 @@ node verification/voice-auditions.mjs      # optional: audition clips for stock 
 
 Service scripts read the URLs from your connection profile. Output goes to `artifacts/`.
 
+The real installers are tested on GitHub ([installers.yml](.github/workflows/installers.yml)): installed on clean Windows, Linux and Mac machines, then used like a new user would, with the real voices. This runs on pull requests that touch the packaging or the voices (Windows and Linux), every Monday, and on the draft of every release. To run it at any time: **Actions > installers > Run workflow**. Publish a release only when its **installers** jobs are green.
+
 ### Project layout
 
 ```
@@ -388,6 +390,7 @@ voice-server/  Optional Chatterbox voice server (Python)
 src/           Vite + TypeScript UI: parser, casting, playback, self-tape, highlights, help, styles
 tests/         node:test suites
 verification/  Browser (Playwright) and live-service checks
+verification/installers/ Installs a real download and uses it, for GitHub only
 scripts/       Voice reference installers and manifests, built-in voice file preparation, license notices
 public/        Logo, bundled fonts, voice preview clips
 docs/          User guides and README media
