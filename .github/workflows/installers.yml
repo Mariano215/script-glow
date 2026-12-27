@@ -1,0 +1,224 @@
+# Installs the real installers on machines that did not build them, and uses the app the way a new user
+# does: welcome, voice download, own recording, a scene, and a second start. test.yml only runs an
+# unpacked build, which cannot show that a download does not install or that a system file is missing.
+#
+# A pull request that touches the packaging or the voices: the two strictest computers.
+# Every Monday, by hand (Actions > installers > Run workflow), and for each release: all of them.
+# Macs are left out of pull requests, because GitHub often has none free.
+# For a release, release.yml calls this with its tag, and it tests the files in the draft themselves.
+name: installers
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/installers.yml'
+      - 'desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/not-shipped.cjs'
+      - 'server/chatterbox/**'
+      - 'server/kokoro/**'
+      - 'stubs/**'
+      - 'verification/installers/**'
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release whose files are tested, also while it is a draft
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Unsigned test builds: signing belongs to the release workflow.
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  build:
+    if: ${{ !inputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps: &build
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # On its own, so that waiting for a free Mac does not hold up Windows and Linux.
+  build-mac:
+    if: ${{ !inputs.tag && github.event_name != 'pull_request' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps: *build
+
+  # The files a release will publish, straight from its draft. Only someone who can write to the
+  # repository can see a draft, so this one job may.
+  draft:
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - { system: Windows, files: '*.exe' }
+          - { system: Linux, files: '*-x86_64.AppImage' }
+          - { system: macOS, files: '*.dmg' }
+    steps:
+      - name: Download from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag }}
+          FILES: ${{ matrix.files }}
+        run: gh release download "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --pattern "$FILES" --dir release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.system }}
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows:
+    needs: [build, draft]
+    # One of the two is always skipped. Another system's failed build does not stop this one: a
+    # missing file fails the download below.
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # bare: without the Visual C++ files, as on a computer where no program installed them.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","kind":"bare"}]' || '[{"os":"windows-latest","kind":"bare"},{"os":"windows-latest","kind":"usual"},{"os":"windows-11-arm","kind":"bare"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *node
+      # For Playwright only, from the lockfile. The app under test brings everything it needs.
+      - &driver
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-Windows
+          path: setup
+      - name: Take away the Visual C++ files
+        if: matrix.kind == 'bare'
+        run: ./verification/installers/windows-bare.ps1
+      - name: Install
+        env:
+          TAG_NAME: ${{ inputs.tag }}
+        run: ./verification/installers/windows.ps1 -Setup (Get-ChildItem setup -Filter *.exe).FullName -Release:([bool]$env:TAG_NAME)
+      - name: Use the app for the first time
+        run: node verification/installers/use.mjs $env:APP out first first
+      - name: Open it again
+        run: node verification/installers/use.mjs $env:APP out again again
+      - name: A Windows account with a space and accents in its name
+        if: matrix.kind == 'usual'
+        run: |
+          $folder = 'C:\Users\José Muñoz Test'
+          New-Item -ItemType Directory -Force "$folder\Programs", "$folder\Script Glow" | Out-Null
+          Copy-Item "$(Split-Path $env:APP)\*" "$folder\Programs" -Recurse
+          Copy-Item "$env:APPDATA\Script Glow\models" "$folder\Script Glow\models" -Recurse
+          $env:SCRIPT_GLOW_HOME = "$folder\Script Glow"
+          node verification/installers/use.mjs "$folder\Programs\Script Glow.exe" out accents first
+      - &save
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.os }}-${{ matrix.kind }}
+          path: out
+          retention-days: 14
+
+  linux:
+    needs: [build, draft]
+    if: ${{ !cancelled() }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        kind: [no-fuse2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *node
+      - *driver
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-Linux
+          path: setup
+      # Arch, Omarchy and current Ubuntu do not install it, and version 0.5.1 did not start without it.
+      - name: Make sure fuse2 is not here
+        run: |
+          sudo apt-get remove -y libfuse2t64 libfuse2 || true
+          if ldconfig -p | grep -q 'libfuse\.so\.2'; then echo 'libfuse.so.2 is still installed.' >&2; exit 1; fi
+      - name: Make the file runnable
+        run: |
+          mkdir -p ~/Applications && mv setup/*-x86_64.AppImage ~/Applications/
+          chmod +x ~/Applications/*.AppImage
+          echo "APP=$(ls ~/Applications/*.AppImage)" >> "$GITHUB_ENV"
+      - name: Use the app for the first time
+        run: xvfb-run -a node verification/installers/use.mjs "$APP" out first first
+      - name: Open it again
+        run: xvfb-run -a node verification/installers/use.mjs "$APP" out again again
+      - *save
+
+  mac:
+    needs: [build-mac, draft]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel]
+        kind: [usual]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - *node
+      - *driver
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-macOS
+          path: setup
+      - name: Install
+        env:
+          TAG_NAME: ${{ inputs.tag }}
+        run: bash verification/installers/mac.sh setup/*-"$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)".dmg out ${TAG_NAME:+release}
+      - name: Use the app for the first time
+        run: node verification/installers/use.mjs "/Applications/Script Glow.app" out first first
+      - name: Open it again
+        run: node verification/installers/use.mjs "/Applications/Script Glow.app" out again again
+      - *save
