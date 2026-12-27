@@ -137,7 +137,7 @@ jobs:
             echo "$output" >&2
             exit 1
           fi
-      # Uploads to a draft release. Mariano checks the files and publishes it by hand.
+      # Uploads to a draft release. The installers job below tries the files. Mariano publishes it by hand.
       - name: Build and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -219,3 +219,13 @@ jobs:
           notes_file="$(mktemp)"
           printf '%s\n' "$new_body" > "$notes_file"
           gh release edit "$TAG_NAME" --repo "$REPO_NAME" --notes-file "$notes_file"
+
+  # The finished files in the draft, installed and used on machines that did not build them. Publish the
+  # draft only when these are green. A red one that says no machine was available can be run again.
+  installers:
+    needs: desktop
+    permissions:
+      contents: write
+    uses: ./.github/workflows/installers.yml
+    with:
+      tag: ${{ github.ref_name }}
