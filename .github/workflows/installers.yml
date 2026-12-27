@@ -9,6 +9,8 @@
 name: installers
 
 on:
+  push:
+    branches: [test/installers-everything]
   pull_request:
     paths:
       - '.github/workflows/installers.yml'
@@ -215,3 +217,38 @@ jobs:
       - name: Open it again
         run: node verification/installers/use.mjs "/Applications/Script Glow.app" out again again
       - *save
+
+  # THROWAWAY: the commands in docs/install-with-ai.md, against the public release.
+  guide-mac:
+    runs-on: macos-15
+    steps:
+      - run: |
+          set -e
+          END='-arm64.dmg'
+          cd ~/Downloads
+          curl -fsSL https://api.github.com/repos/Mariano215/script-glow/releases/latest -o script-glow-release.json
+          URL=$(grep -o "https://[^\"]*/releases/download/[^\"]*$END\"" script-glow-release.json | tr -d '"')
+          FILE=$(basename "$URL")
+          curl -fL --retry 3 -o "$FILE" "$URL"
+          if command -v sha256sum >/dev/null; then SUM=$(sha256sum "$FILE"); else SUM=$(shasum -a 256 "$FILE"); fi
+          grep -q "sha256:${SUM%% *}" script-glow-release.json && echo "OK: $FILE" || echo "STOP: $FILE does not match"
+          rm script-glow-release.json
+          hdiutil attach -nobrowse -mountpoint /tmp/script-glow "$FILE"
+          cp -R "/tmp/script-glow/Script Glow.app" /Applications/
+          hdiutil detach /tmp/script-glow
+          spctl --assess --type execute -vv "/Applications/Script Glow.app"
+          open "/Applications/Script Glow.app"
+          sleep 5; ls -d "/Applications/Script Glow.app"
+  guide-windows:
+    runs-on: windows-latest
+    steps:
+      - shell: powershell
+        run: |
+          $release = Invoke-RestMethod https://api.github.com/repos/Mariano215/script-glow/releases/latest
+          $asset = $release.assets | Where-Object name -like '*.exe'
+          $file = "$env:USERPROFILE\Downloads\$($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile $file -UseBasicParsing
+          if ("sha256:$((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())" -eq $asset.digest) { "OK: $file" } else { "STOP: $file does not match" }
+          Get-AuthenticodeSignature $file | Format-List Status, @{ n = 'Name'; e = { $_.SignerCertificate.Subject } }
+          Start-Process $file
+          Start-Sleep 60; Get-Process 'Script Glow' | Select-Object -First 1 | Format-List Name, MainWindowTitle
