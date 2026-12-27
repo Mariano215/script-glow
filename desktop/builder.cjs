@@ -148,6 +148,10 @@ module.exports = {
     icon: 'public/brand/script-glow-mark-v2.png',
     category: 'AudioVideo',
   },
+  // The default AppImage launcher needs libfuse2, which Arch, Omarchy and other current systems no
+  // longer install, so the app stopped before it opened. This one carries its own copy. Its start
+  // script adds --no-sandbox by itself only where the system forbids unprivileged user namespaces.
+  toolsets: { appimage: '1.0.3' },
   nsis: { oneClick: true, perMachine: false },
   publish: { provider: 'github', owner: 'Mariano215', repo: 'script-glow', releaseType: 'draft' },
 };
