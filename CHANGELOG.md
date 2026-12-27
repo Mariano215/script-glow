@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-27)
 
 - **The Linux app starts without an extra package.** On Arch, Omarchy and other systems without `fuse2`, it stopped with "AppImages require FUSE to run". It no longer needs `fuse2`.
 - **Free voices with no setup, and they can copy yours.** Chatterbox now runs inside the app on Mac, Windows and Linux: no Python, Docker, server, key or graphics card. Choose **Free voices on this computer** on the welcome screen. It downloads about 725 MB once, and a broken download resumes. It has 16 free voices, and **Record my voice** adds yours, which stays on this computer. If you already chose another voice engine, nothing changes until you switch.
+- **Installing is explained step by step.** The README starts with the one file for each computer, and has a prompt to copy into an AI assistant that helps you install.
 - **Know what to expect of your computer.** When the voices are ready, the app times one line and says how long a minute of speech takes. On a slow computer it offers to make the whole scene before you rehearse.
 - **The free voices work on Windows computers without Microsoft's Visual C++ files.** The app now brings the four files the voices need.
 - **A clear message when the voices cannot start.** It says what to do, on the rehearsal screen and in Settings. When a scene's audio fails, the page moves to the reason.
