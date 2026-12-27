@@ -3,7 +3,7 @@ const sections: [string, string, string][] = [
   ['quick-start', 'Quick start', `<ol>
     <li>Open <strong>Projects</strong> and press <strong>New project from a script</strong> to import a text, Fountain, or text-based PDF script. The included sample works too.</li>
     <li><strong>Edit script</strong> shows the parsed scenes and characters. Fix headings or names, then press <strong>Save script</strong>.</li>
-    <li>No GPU? Open <strong>Settings</strong> and pick who reads the other parts. <strong>Built-in voices</strong> are free and need no key, where your version offers them. Otherwise choose a paid engine (ElevenLabs, OpenAI or Google Gemini), add its key under <strong>Keys for paid services</strong>, then press <strong>Save changes</strong>.</li>
+    <li>Open <strong>Settings</strong> and pick who reads the other parts. <strong>Chatterbox on this computer</strong> is free and needs no key and no graphics card. Or choose a paid engine (ElevenLabs, OpenAI or Google Gemini), add its key under <strong>Keys for paid services</strong>, then press <strong>Save changes</strong>.</li>
     <li>Open <strong>Cast</strong>. Press <strong>I’m playing this role</strong> on your character, then pick and preview a voice for every other character.</li>
     <li>Return to <strong>Rehearsal</strong>. Choose <strong>Full script</strong> or one scene, then press <strong>Play</strong>. Script Glow makes the audio first. The first time is slower while the voice model loads.</li>
     <li>Listen in <strong>Full cast</strong> to learn the rhythm. Switch to <strong>Practice</strong>: your lines become silence of the same length, so you speak them on cue.</li>
@@ -112,7 +112,7 @@ const sections: [string, string, string][] = [
       <li>For your own voice, go to <strong>Your own voice</strong>, press <strong>Record my voice</strong>, and read the short passage. Listen back, then press <strong>Use this recording</strong>.</li>
       <li>Open <strong>Cast</strong> and pick a voice for each character.</li>
     </ol>
-    <p>It needs no graphics card, but it does need about 3 GB of free memory while it makes audio. On a slower computer, press <strong>Make audio</strong> before you rehearse. Audio that is made is kept and plays at once.</p>
+    <p>It needs no graphics card, but it does need up to 2.5 GB of free memory while it makes audio. If this computer has less, Script Glow says so before the download. Close other programs first. On a computer with 4 GB in total, a paid voice service, or a voice server on another computer, works better there. On a slower computer, press <strong>Make audio</strong> before you rehearse. Audio that is made is kept and plays at once.</p>
     <p>Copy only your own voice, or the voice of someone who said yes. The audio carries no hidden mark that says a computer made it.</p>`],
   ['service-kokoro', 'Built-in voices, step by step', `<p><strong>Free. Private. No account and no key.</strong> These voices run inside Script Glow on this computer. Nothing you write or record leaves the machine.</p>
     <p class="callout is-warn" role="note">They are held back in some versions while a licensing question about their word lists is settled. If <strong>Built-in voices</strong> is not on the Settings screen, your version does not have them yet: use one of the services below instead.</p>

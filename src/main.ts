@@ -103,11 +103,15 @@ function kokoroPanel(off: string) {
 // Chatterbox inside the app. It downloads and is followed the same way, and when its files arrive one
 // line is timed, so the actor knows what to expect of this computer. speed: seconds of work for one
 // second of speech, or null before the check.
-let chatter: KokoroState & { speed: number | null } = { status: 'idle', received: 0, total: 0, error: '', ready: false, speed: null };
+// memory: what this computer has, and whether that is too little for these voices (memoryAdvice in
+// server/app.js).
+let chatter: KokoroState & { speed: number | null; memory: { gb: number; free: number | null; low: boolean; busy: boolean } } = { status: 'idle', received: 0, total: 0, error: '', ready: false, speed: null, memory: { gb: 0, free: null, low: false, busy: false } };
 let chatterPolling = false, speedChecking = false, speedNote = false, speedError = '';
 const chatterMB = () => Math.max(1, Math.round(chatter.total / 1e6));
 const chatterPercent = () => chatter.total ? Math.floor(100 * chatter.received / chatter.total) : 0;
 const usesChatterLocal = () => voiceEngine === 'chatterbox-local';
+const memoryText = () => chatter.memory.low ? `This computer has ${chatter.memory.gb} GB of memory. These voices use up to 2.5 GB while they make audio, so they may be very slow or stop.`
+  : chatter.memory.busy ? `Only ${chatter.memory.free} GB of memory is free right now, and these voices use up to 2.5 GB while they make audio. Close programs you do not need first.` : '';
 async function pollChatter() {
   if (chatterPolling) return;
   chatterPolling = true;
@@ -149,13 +153,13 @@ const speedText = () => chatter.speed === null ? '' : `One minute of speech take
 function chatterPanel(off: string) {
   if (chatter.ready) return `<div class="kokoro-panel">${speedError ? `<p class="callout is-warn" role="alert">${esc(speedError)}</p>` : ''}<p class="callout" role="note"${speedError ? ' hidden' : ''}><strong>Ready.</strong> Your scene is read on this computer and is never sent anywhere. ${speedChecking ? 'Checking how fast this computer is…' : speedText()}</p>${chatter.speed === null && !speedChecking ? `<button type="button" class="button secondary small" data-action="chatter-speed" ${off}>Check the speed</button>` : ''}<button type="button" class="text-link is-danger" data-action="chatter-remove" ${off || (speedChecking ? 'disabled' : '')}>Remove Chatterbox from this computer</button></div>`;
   if (chatter.status === 'downloading') return `<div class="kokoro-panel"><label for="chatter-progress">Downloading Chatterbox, about ${chatterMB()} MB · <span data-chatter-percent>${chatterPercent()}%</span></label><progress id="chatter-progress" data-chatter-progress max="${chatter.total || 1}" value="${chatter.received}"></progress><p class="library-note">You can set up the cast meanwhile. Making audio waits until the download is done.</p></div>`;
-  return `<div class="kokoro-panel">${chatter.error ? `<p class="callout is-warn" role="alert">${esc(chatter.error)}</p>` : ''}<button type="button" class="button primary" data-action="chatter-download" ${off}>${chatter.error ? 'Try again' : `Download Chatterbox (about ${chatterMB()} MB)`}</button><p class="library-note">A one-time download. After that it works without an internet connection. It uses about 3 GB of memory while it makes audio.</p></div>`;
+  return `<div class="kokoro-panel">${chatter.error ? `<p class="callout is-warn" role="alert">${esc(chatter.error)}</p>` : ''}${memoryText() ? `<p class="callout is-warn" role="note">${memoryText()}${chatter.memory.low ? ' A paid voice service or a voice server on another computer works better here. You can still try.' : ''}</p>` : ''}<button type="button" class="button primary" data-action="chatter-download" ${off}>${chatter.error ? 'Try again' : `Download Chatterbox (about ${chatterMB()} MB)`}</button><p class="library-note">A one-time download. After that it works without an internet connection. It uses up to 2.5 GB of memory while it makes audio.</p></div>`;
 }
 // The same on the rehearsal screen, where a new user is when the download runs and the check ends.
 function chatterNotice(current: Scene | undefined) {
   if (!usesChatterLocal()) return '';
   if (chatter.status === 'downloading') return `<div class="notice" role="status"><span><strong>Downloading the voices,</strong> about ${chatterMB()} MB, once. <span data-chatter-percent>${chatterPercent()}%</span> done. You can look around and set up your cast.</span></div>`;
-  if (!chatter.ready) return `<div class="notice ${chatter.error ? 'error' : ''}" role="status"><span>${chatter.error ? esc(chatter.error) : '<strong>One step left:</strong> download the voices, and the cast can start reading.'}</span><span class="notice-actions"><button type="button" class="button primary small" data-action="chatter-download">${chatter.error ? 'Try again' : `Download (about ${chatterMB()} MB)`}</button></span></div>`;
+  if (!chatter.ready) return `<div class="notice ${chatter.error ? 'error' : ''}" role="status"><span>${chatter.error ? esc(chatter.error) : `<strong>One step left:</strong> download the voices, and the cast can start reading. ${memoryText()}`}</span><span class="notice-actions">${chatter.memory.low && !chatter.error && location.hash !== '#settings' ? '<button type="button" class="button secondary small" data-action="chatter-other">Other choices</button>' : ''}<button type="button" class="button primary small" data-action="chatter-download">${chatter.error ? 'Try again' : `Download (about ${chatterMB()} MB)`}</button></span></div>`;
   if (speedChecking) return '<div class="notice" role="status"><span>The voices are here. Checking how fast this computer is…</span></div>';
   if (speedError) return `<div class="notice error" role="alert"><span><strong>The voices did not work.</strong> ${esc(speedError)}</span><span class="notice-actions"><button type="button" class="button secondary small" data-action="chatter-speed">Try again</button></span></div>`;
   if (!speedNote || chatter.speed === null) return '';
@@ -960,12 +964,13 @@ function showFirstRun() {
   const dialog = document.createElement('dialog');
   dialog.className = 'first-run';
   dialog.setAttribute('aria-labelledby', 'first-run-title');
+  const low = chatter.memory.low;
   const welcomeStep = () => `<h2 id="first-run-title">Welcome to Script Glow</h2> <button type="button" class="info-button" data-action="help" data-help="quick-start" aria-haspopup="dialog" aria-label="Open the guide: how to set up a voice service">i</button>
     <p>Choose who reads the other parts. You can change this at any time in Settings.</p>
     <div class="first-run-choices">
-      <button type="button" data-choice="local"><strong>Free voices on this computer <em>Recommended</em></strong><span>No setup and no account. Can copy your own voice. Downloads about ${chatterMB()} MB once.</span></button>
+      <button type="button" data-choice="local"><strong>Free voices on this computer${low ? '' : ' <em>Recommended</em>'}</strong><span>No setup and no account. Can copy your own voice. Downloads about ${chatterMB()} MB once.</span>${memoryText() ? `<span class="choice-warning">${memoryText()}</span>` : ''}</button>
       ${kokoroAvailable ? `<button type="button" data-choice="builtin"><strong>Smaller free voices on this computer</strong><span>No setup. Works on any laptop. Downloads about ${kokoroMB()} MB once.</span></button>` : ''}
-      <button type="button" data-choice="hosted"><strong>Use a paid voice service</strong><span>OpenAI, Google Gemini or ElevenLabs. Works on any laptop. You need an API key from the service, which charges for the audio it makes.</span></button>
+      <button type="button" data-choice="hosted"><strong>Use a paid voice service${low ? ' <em>Better for this computer</em>' : ''}</strong><span>OpenAI, Google Gemini or ElevenLabs. Works on any laptop. You need an API key from the service, which charges for the audio it makes.</span></button>
       <button type="button" data-choice="own"><strong>I have my own voice server</strong><span>A Chatterbox server that you run yourself, on this computer or another one. Free and private.</span></button>
       <button type="button" data-choice="skip"><strong>Skip for now</strong><span>Look around with the sample script. The cast cannot read until you choose a voice service.</span></button>
     </div>`;
@@ -1857,6 +1862,7 @@ app.addEventListener('click', async event => {
   if (action === 'build-restart') { restartBuild(); if (result) audio.currentTime = (prefs.loopA && result.cues.find(item => item.lineId === prefs.loopA)?.start) || 0; }
   if (action === 'test-service') { await testService(target.dataset.service!); return; }
   if (action === 'chatter-download') { await downloadChatter(); return; }
+  if (action === 'chatter-other') { location.hash = '#settings'; return; }
   if (action === 'chatter-remove') { await removeChatter(); return; }
   if (action === 'chatter-speed') { await checkSpeed(); return; }
   if (action === 'chatter-note-close') { speedNote = false; render(); return; }
