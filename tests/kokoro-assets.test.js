@@ -70,6 +70,24 @@ test('an interrupted download is never used, and resumes where it stopped', asyn
   assert.deepEqual(await readFile(path.join(dir, MODEL)), FILES[MODEL]);
 });
 
+test('a busy download site is asked again, and says so when it stays busy', async t => {
+  const { manifest, dir } = await release(t);
+  let turnedAway = 0;
+  const busy = times => async (url, options) => turnedAway < times ? (turnedAway++, new Response('slow down', { status: turnedAway % 2 ? 429 : 503 })) : fetch(url, options);
+  const download = createDownloader({ dir, manifest, fetchImpl: busy(2), busyWaits: [1, 1] });
+  await download.start();
+  assert.equal(download.state().status, 'ready', download.state().error);
+  assert.equal(turnedAway, 2);
+
+  const other = await release(t);
+  turnedAway = 0;
+  const never = createDownloader({ dir: other.dir, manifest: other.manifest, fetchImpl: busy(Infinity), busyWaits: [1, 1] });
+  await never.start();
+  assert.equal(turnedAway, 3, 'The first try and one after each wait');
+  assert.match(never.state().error, /download site is busy/);
+  assert.doesNotMatch(never.state().error, /internet connection/);
+});
+
 test('a file with the wrong hash is refused and removed', async t => {
   const { manifest, dir } = await release(t, { wrong: 'kokoro/voices/af_heart.bin' });
   const download = createDownloader({ dir, manifest });

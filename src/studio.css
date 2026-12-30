@@ -78,7 +78,7 @@
 .voices-offline { align-items: flex-start; flex-wrap: wrap; }
 .voices-offline .notice-actions { display: flex; gap: 8px; }
 .voices-offline .notice-actions button { border: 1px solid currentColor; border-radius: 5px; padding: 6px 10px; font-weight: 600; }
-.sidebar .brand small { letter-spacing: 1px; }
+.sidebar .brand small { letter-spacing: 1px; white-space: normal; }
 
 /* Screens that do not play the scene keep the page to themselves. */
 body:is([data-screen="settings"], [data-screen="projects"]) .player { display: none; }
@@ -92,5 +92,5 @@ body[data-screen="settings"] .sidebar .scenes, body[data-screen="settings"] .sid
 }
 /* Mid-size windows: the privacy badge repeats the sidebar, and the menu takes its own row. */
 @media (max-width: 1180px) { .topbar .private-pill { display: none; } .topbar .breadcrumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
-@media (min-width: 651px) and (max-width: 940px) { .topbar { flex-wrap: wrap; row-gap: 6px; } .studio-menu { flex: 1 1 100%; } }
+@media (min-width: 651px) and (max-width: 1100px) { .topbar { flex-wrap: wrap; row-gap: 6px; } .studio-menu { flex: 1 1 100%; } }
 body:is([data-screen="settings"], [data-screen="projects"]) .sidebar { bottom: 0; }
