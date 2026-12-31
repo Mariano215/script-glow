@@ -84,13 +84,15 @@ export function voiceList(manifest) {
 
 const said = (error, label) => error.code === 'ENOSPC' ? `There is not enough free disk space for ${label}. Free some space, then press Try again.`
   : error.damaged ? 'A downloaded file was damaged on the way. Press Try again.'
+  : error.busy ? 'The download site is busy. Wait a few minutes, then press Try again. The download goes on from where it stopped.'
   : error.badPath ? `One of the files for ${label} has an invalid name and cannot be downloaded.`
   : 'The download stopped. Check this computer\'s internet connection, then press Try again.';
 
 // Also downloads Chatterbox (server/chatterbox/manifest.json). Its files come from a server with
 // folders, so that manifest says "folders": true and each path is asked for as it is.
-// openFile is there for the tests, which stand in a full disk.
-export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = open, label = 'the built-in voices' }) {
+// openFile is there for the tests, which stand in a full disk. busyWaits: how long to wait, in ms,
+// before asking a busy site again; it can turn one file away and serve the next.
+export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = open, label = 'the built-in voices', busyWaits = [2000, 5000, 10000, 20000] }) {
   const total = manifest.files.reduce((sum, file) => sum + file.size, 0);
   let state = { status: 'idle', received: 0, total, error: '' };
   let running = null, removing = null, record = {};
@@ -107,9 +109,18 @@ export function createDownloader({ dir, manifest, fetchImpl = fetch, openFile = 
     if (have < file.size) {
       // A connection that goes quiet for 30 seconds counts as dropped.
       const quiet = new AbortController();
-      let timer = setTimeout(() => quiet.abort(), 30000);
+      let timer, response;
       try {
-        const response = await fetchImpl(`${manifest.base}/${manifest.folders ? file.path : assetName(file.path)}`, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: quiet.signal });
+        for (let tries = 0; ; tries++) {
+          timer = setTimeout(() => quiet.abort(), 30000);
+          response = await fetchImpl(`${manifest.base}/${manifest.folders ? file.path : assetName(file.path)}`, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: quiet.signal });
+          // 429 and 5xx mean "not now", so the same file is asked for again after a wait.
+          if (response.status !== 429 && response.status < 500) break;
+          clearTimeout(timer);
+          await response.body?.cancel();
+          if (tries === busyWaits.length) throw Object.assign(new Error(`HTTP ${response.status}`), { busy: true });
+          await new Promise(resolve => setTimeout(resolve, busyWaits[tries]));
+        }
         if (response.status !== 200 && response.status !== 206) throw new Error(`HTTP ${response.status}`);
         // The server ignored the range and sent the whole file, so the part is started again.
         if (have && response.status === 200) { await unlink(part); state.received -= have; have = 0; hash = createHash('sha256'); }

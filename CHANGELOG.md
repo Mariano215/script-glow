@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The voice download waits when the download site is busy.** It asks again by itself for about 40 seconds, then says the site is busy. Before, it stopped at once and blamed your internet connection.
+- **Linux: the app file keeps its name when it updates**, so a menu entry or shortcut still opens it. The first update from 0.6.0 or older renames the file one last time, to `Script-Glow-x86_64.AppImage` or `Script-Glow-arm64.AppImage`. Point your menu entry at that name once.
+- **Narrow windows no longer cut off the project name and Saved locally**, and the side panel no longer scrolls sideways.
+
 ## 0.6.0 (2026-12-27)
 
 - **The Linux app starts without an extra package.** On Arch, Omarchy and other systems without `fuse2`, it stopped with "AppImages require FUSE to run". It no longer needs `fuse2`.

@@ -172,7 +172,9 @@ module.exports = {
     files: ['!node_modules/onnxruntime-node/bin/napi-v6/!(linux){,/**}', '!node_modules/onnxruntime-node/bin/napi-v6/linux/!(${arch}){,/**}',
       '!node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime_providers_cuda.so',
       '!node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime_providers_tensorrt.so'],
-    artifactName: 'Script-Glow-${version}-${arch}.${ext}',
+    // No version in the name: the updater renames an AppImage whose name has one, and the menu entry
+    // or shortcut someone made for it then points at a file that is gone.
+    artifactName: 'Script-Glow-${arch}.${ext}',
     // AppImage over .deb: one file, no package manager, runs on any distribution. Unsigned, as
     // AppImage always is.
     // Only the architecture of the machine doing the build. Unlike the Mac, where ensureCanvasBinding
